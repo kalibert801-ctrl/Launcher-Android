@@ -89,6 +89,19 @@ object WindowsComponents {
                 "573d34d13c3cf7ddd41f232ac17752b3f55521f5b2c17146ee1a1de9d1333fb6", "/qb")),
     )
 
+    /** Для экрана загрузки: все библиотеки Windows (короткое имя → установлена ли). */
+    private val BOOT_NAMES = listOf(
+        "winemono" to ".NET (Wine Mono)", "gecko" to "Wine Gecko",
+        "vcrun6" to "Visual C++ 6", "vcrun2005" to "Visual C++ 2005", "vcrun2008" to "Visual C++ 2008",
+        "vcrun2010" to "Visual C++ 2010", "vcrun2012" to "Visual C++ 2012", "vcrun2013" to "Visual C++ 2013",
+        "vcrun2022" to "Visual C++ 2015-22", "direct3d" to "DirectX 9-11 (d3dx)", "directsound" to "DirectSound",
+        "directmusic" to "DirectMusic", "directshow" to "DirectShow", "directplay" to "DirectPlay",
+        "wmdecoder" to "Windows Media", "openal" to "OpenAL", "physx" to "NVIDIA PhysX", "icu" to "ICU (Qt 6)",
+    )
+
+    fun bootStatus(context: Context): List<Pair<String, Boolean>> =
+        BOOT_NAMES.map { (id, name) -> name to runCatching { isInstalled(context, id) }.getOrDefault(false) }
+
     /** Это не библиотеки Windows, а другие версии частей ядра — «Установить всё» их не трогает. */
     private val ENGINE_PARTS = setOf("box64new", "mesanew")
 
@@ -238,9 +251,13 @@ object WindowsComponents {
             // установщики — по очереди в одном окне Windows (start /wait ждёт каждый)
             val bat = if (installers.isEmpty()) null else runCatching {
                 File(dir, if (list.size == 1) "${list[0].id}.bat" else "aleksos-install.bat").also { f ->
-                    val lines = listOf("@echo off", "cd /d \"%~dp0\"") + installers.flatMap { c -> c.steps.map { s ->
-                        if (s.file.endsWith(".msi")) "start /wait msiexec /i ${s.file} ${s.args}" else "start /wait ${s.file} ${s.args}"
-                    } } + "exit"
+                    // ход установки пишется в install-log.txt рядом (видно в «Этот телефон»)
+                    val lines = listOf("@echo off", "cd /d \"%~dp0\"", "echo ---- start >> install-log.txt") +
+                        installers.flatMap { c -> c.steps.flatMap { s -> listOf(
+                            "echo %time% begin ${s.file} >> install-log.txt",
+                            if (s.file.endsWith(".msi")) "start /wait msiexec /i ${s.file} ${s.args}" else "start /wait ${s.file} ${s.args}",
+                            "echo %time% end ${s.file} code %errorlevel% >> install-log.txt") } } +
+                        listOf("echo ---- done >> install-log.txt", "exit")
                     f.writeText(lines.joinToString("\r\n", postfix = "\r\n"), Charsets.US_ASCII)
                 }
             }.onFailure { errors += "Установщики: ${it.message}" }.getOrNull()

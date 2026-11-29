@@ -118,6 +118,7 @@ class BootScreen(private val activity: Activity, private val host: FrameLayout, 
         thread(name = "post") {
             val hw = HardwareInfo.collect(activity).filter { it.label != "Windows Kernel" }
             val modules = WindowsEngine.modules(activity)
+            val components = if (WindowsEngine.isAvailable(activity)) WindowsComponents.bootStatus(activity) else emptyList()
             activity.runOnUiThread {
                 if (finished) return@runOnUiThread
                 val lines = ArrayList<CharSequence>()
@@ -126,6 +127,11 @@ class BootScreen(private val activity: Activity, private val host: FrameLayout, 
                 lines += "Модули Windows Kernel:"
                 modules.forEach {
                     lines += statusLine("  " + it.name, it.version ?: it.purpose, if (it.version != null) "OK" else "--", it.version != null)
+                }
+                if (components.isNotEmpty()) {
+                    lines += ""
+                    lines += "Компоненты Windows (${components.count { it.second }} из ${components.size}):"
+                    components.forEach { (name, ok) -> lines += statusLine("  $name", "", if (ok) "OK" else "нет", ok) }
                 }
                 lines += ""
                 lines += if (WindowsEngine.isAvailable(activity)) "Windows Kernel готов." else "Windows Kernel не установлен: Windows-программы недоступны."
