@@ -16,48 +16,107 @@ import kotlin.concurrent.thread
 /**
  * «Компоненты Windows»: библиотеки, которых нет в Wine (MFC42, d3dx9, DirectSound…).
  * Наборы DLL собирает GitHub (.github/workflows/components.yml, Release components-N);
- * Visual C++ 2015–2022 ставится официальным установщиком Microsoft внутри Wine.
+ * Visual C++, .NET (Wine Mono), Gecko, PhysX ставятся официальными установщиками внутри Wine.
  */
 object WindowsComponents {
 
-    const val VERSION = 1
+    const val VERSION = 2
     private const val REPO = "https://github.com/kalibert801-ctrl/Launcher-Android/releases/download"
     private val MANIFEST = "$REPO/components-$VERSION/components-$VERSION.json"
+
+    /** Один файл установщика (Microsoft, NVIDIA, Wine), который запускается внутри Windows. */
+    class Step(val file: String, val url: String, val size: Long, val sha256: String, val args: String)
 
     class Component(
         val id: String, val name: String, val description: String,
         val url: String, val size: Long, val sha256: String, val dlls: List<String>,
-        /** Установщик Microsoft (запускается в Wine) вместо набора DLL. */
-        val installerArgs: String? = null,
-        /** Расширение файла установщика: exe или msi. */
-        val ext: String = "exe",
         /** Куда распаковывать набор: в папку Windows (по умолчанию) или в корень Linux-окружения. */
         val intoRootfs: Boolean = false,
+        /** Установщики вместо набора DLL: запускаются по очереди в Windows (через .bat). */
+        val steps: List<Step> = emptyList(),
+    ) {
+        val isInstaller get() = steps.isNotEmpty()
+    }
+
+    private fun installer(id: String, name: String, description: String, dlls: List<String>, vararg steps: Step) =
+        Component(id, name, description, "", steps.sumOf { it.size }, "", dlls, steps = steps.toList())
+
+    private const val MS = "https://download.microsoft.com/download"
+
+    /** Официальные установщики (адреса и контрольные суммы — как в winetricks). */
+    private val INSTALLERS = listOf(
+        installer("winemono", ".NET Framework (Wine Mono)", "Нужен программам на .NET и XNA: лаунчерам игр, инди-играм, многим утилитам",
+            emptyList(),
+            Step("wine-mono.msi", "https://dl.winehq.org/wine/wine-mono/8.1.0/wine-mono-8.1.0-x86.msi", 84905984L, "", "/qb")),
+        installer("gecko", "Wine Gecko (встроенный браузер)", "Нужен установщикам и программам, которые показывают веб-страницы и справку",
+            emptyList(),
+            Step("gecko_x86.msi", "https://dl.winehq.org/wine/wine-gecko/2.47.4/wine-gecko-2.47.4-x86.msi", 55187968L,
+                "26cecc47706b091908f7f814bddb074c61beb8063318e9efc5a7f789857793d6", "/qb"),
+            Step("gecko_x64.msi", "https://dl.winehq.org/wine/wine-gecko/2.47.4/wine-gecko-2.47.4-x86_64.msi", 53898752L,
+                "e590b7d988a32d6aa4cf1d8aa3aa3d33766fdd4cf4c89c2dcc2095ecb28d066f", "/qb")),
+        installer("vcrun2005", "Visual C++ 2005", "Нужен играм и программам 2005–2008 годов (часто — моды GTA)",
+            listOf("atl80", "msvcm80", "msvcp80", "msvcr80", "vcomp"),
+            Step("vcrun2005_x86.exe", "$MS/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x86.EXE", 2710520L,
+                "8648c5fc29c44b9112fe52f9a33f80e7fc42d10f3b5b42b2121542a13e44adfd", "/q"),
+            Step("vcrun2005_x64.exe", "$MS/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x64.EXE", 3179000L,
+                "4487570bd86e2e1aac29db2a1d0a91eb63361fcaac570808eb327cd4e0e2240d", "/q")),
+        installer("vcrun2008", "Visual C++ 2008", "Нужен играм и программам 2008–2010 годов",
+            listOf("atl90", "msvcm90", "msvcp90", "msvcr90", "vcomp90"),
+            Step("vcrun2008_x86.exe", "$MS/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x86.exe", 4483040L,
+                "8742bcbf24ef328a72d2a27b693cc7071e38d3bb4b9b44dec42aa3d2c8d61d92", "/q"),
+            Step("vcrun2008_x64.exe", "$MS/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x64.exe", 5211080L,
+                "c5e273a4a16ab4d5471e91c7477719a2f45ddadb76c7f98a38fa5074a6838654", "/q")),
+        installer("vcrun2012", "Visual C++ 2012", "Нужен играм и программам 2012–2014 годов",
+            listOf("atl110", "msvcp110", "msvcr110", "vcomp110"),
+            Step("vcrun2012_x86.exe", "$MS/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x86.exe", 6554576L,
+                "b924ad8062eaf4e70437c8be50fa612162795ff0839479546ce907ffa8d6e386", "/passive /norestart"),
+            Step("vcrun2012_x64.exe", "$MS/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x64.exe", 7186992L,
+                "681be3e5ba9fd3da02c09d7e565adfa078640ed66a0d58583efad2c1e3cc4064", "/passive /norestart")),
+        installer("vcrun2013", "Visual C++ 2013", "Нужен играм и программам 2013–2016 годов",
+            listOf("atl120", "msvcp120", "msvcr120", "vcomp120"),
+            Step("vcrun2013_x86.exe", "$MS/0/5/6/056dcda9-d667-4e27-8001-8a0c6971d6b1/vcredist_x86.exe", 6510544L,
+                "89f4e593ea5541d1c53f983923124f9fd061a1c0c967339109e375c661573c17", "/passive /norestart"),
+            Step("vcrun2013_x64.exe", "$MS/0/5/6/056dcda9-d667-4e27-8001-8a0c6971d6b1/vcredist_x64.exe", 7201032L,
+                "20e2645b7cd5873b1fa3462b99a665ac8d6e14aae83ded9d875fea35ffdd7d7e", "/passive /norestart")),
+        installer("vcrun2022", "Visual C++ 2015–2022", "Нужен большинству игр и программ после 2015 года",
+            listOf("concrt140", "msvcp140", "msvcp140_1", "msvcp140_2", "vcamp140", "vcomp140", "vcruntime140", "vcruntime140_1"),
+            Step("vcrun2022_x86.exe", "https://aka.ms/vs/17/release/vc_redist.x86.exe", 14L shl 20, "", "/passive /norestart"),
+            Step("vcrun2022_x64.exe", "https://aka.ms/vs/17/release/vc_redist.x64.exe", 25L shl 20, "", "/passive /norestart")),
+        installer("physx", "NVIDIA PhysX", "Физика в играх 2008–2013 годов (Mafia II, Metro, Mirror's Edge и др.)",
+            emptyList(),
+            Step("physx.exe", "https://us.download.nvidia.com/Windows/9.23.1019/PhysX_9.23.1019_SystemSoftware.exe", 29417888L,
+                "9b42b84e881769d681e09f62a1b51532616b2e6a2d5d99d0ccae6eb5fbbc208c", "/s")),
     )
 
-    /** Visual C++ 2015–2022: официальные установщики Microsoft. */
-    private val VC_REDIST = listOf(
-        Component("winemono", ".NET Framework (Wine Mono)", "Нужен программам на .NET: лаунчерам игр, многим утилитам",
-            "https://dl.winehq.org/wine/wine-mono/8.1.0/wine-mono-8.1.0-x86.msi", 84905984L, "", emptyList(), "", "msi"),
-        Component("vcrun2022_x86", "Visual C++ 2015–2022 (32-бит)", "Нужен большинству игр и программ после 2015 года",
-            "https://aka.ms/vs/17/release/vc_redist.x86.exe", 14L shl 20, "", emptyList(), "/passive /norestart"),
-        Component("vcrun2022_x64", "Visual C++ 2015–2022 (64-бит)", "То же для 64-битных программ",
-            "https://aka.ms/vs/17/release/vc_redist.x64.exe", 25L shl 20, "", emptyList(), "/passive /norestart"),
-    )
+    /** Это не библиотеки Windows, а другие версии частей ядра — «Установить всё» их не трогает. */
+    private val ENGINE_PARTS = setOf("box64new", "mesanew")
 
     private fun prefs(context: Context) = context.getSharedPreferences("windows_components", Context.MODE_PRIVATE)
     fun isInstalled(context: Context, id: String): Boolean {
         // то, что ставит установщик Microsoft/Wine, проверяем по настоящим файлам
         val windows = File(WineRuntime.driveC(context), "windows")
+        fun both(name: String) = isNative(File(windows, "syswow64/$name")) && isNative(File(windows, "system32/$name"))
         return when (id) {
             "winemono" -> File(windows, "mono/mono-2.0").isDirectory
+            "gecko" -> File(windows, "system32/gecko").isDirectory && File(windows, "syswow64/gecko").isDirectory
             "box64new" -> WineRuntime.box64NewInstalled(context)
             "mesanew" -> WineRuntime.mesaNewInstalled(context)
             "icu" -> File(windows, "system32/icuuc.dll").isFile
-            "vcrun2022_x86" -> isNative(File(windows, "syswow64/msvcp140.dll"))
-            "vcrun2022_x64" -> isNative(File(windows, "system32/msvcp140.dll"))
+            "vcrun2005" -> sxsNative(windows, "microsoft.vc80.crt", "msvcr80.dll")
+            "vcrun2008" -> sxsNative(windows, "microsoft.vc90.crt", "msvcr90.dll")
+            "vcrun2012" -> both("msvcp110.dll")
+            "vcrun2013" -> both("msvcp120.dll")
+            "vcrun2022" -> both("msvcp140.dll")
+            "physx" -> File(windows, "syswow64/PhysXLoader.dll").isFile || File(windows, "system32/PhysXLoader.dll").isFile
             else -> prefs(context).getBoolean(id, false)
         }
+    }
+
+    /** VC++ 2005/2008 кладут DLL в WinSxS; у Wine там свои заглушки — ищем настоящую 32- и 64-битную. */
+    private fun sxsNative(windows: File, assembly: String, dll: String): Boolean {
+        val dirs = File(windows, "winsxs").listFiles()?.filter { it.isDirectory && it.name.lowercase().contains(assembly) } ?: return false
+        fun has(prefix: String) = dirs.any { it.name.lowercase().startsWith(prefix) && isNative(File(it, dll)) }
+        return has("x86_") && has("amd64_")
     }
 
     /** Файл есть и это настоящая библиотека, а не встроенная заглушка Wine. */
@@ -81,7 +140,7 @@ object WindowsComponents {
             main.post {
                 wait.dismiss()
                 if (activity.isFinishing) return@post
-                list.onSuccess { showList(activity, it + VC_REDIST) }
+                list.onSuccess { showList(activity, INSTALLERS + it) }
                     .onFailure {
                         AosDialog(activity).title("Компоненты Windows")
                             .message("Не удалось получить список: ${it.message ?: it.javaClass.simpleName}\nПроверьте интернет.")
@@ -92,79 +151,132 @@ object WindowsComponents {
     }
 
     private fun showList(activity: Activity, list: List<Component>) {
+        val missing = list.filter { it.id !in ENGINE_PARTS && !isInstalled(activity, it.id) }
+        val all = if (missing.isEmpty()) "✓ Все библиотеки Windows установлены"
+                  else "⬇ Установить всё нужное (${missing.size} шт., ${FileOps.formatSize(missing.sumOf { it.size })})"
         AosDialog(activity)
             .title("Компоненты Windows")
-            .items(list.map { c ->
+            .items(listOf(all) + list.map { c ->
                 val mark = if (isInstalled(activity, c.id)) "✓ " else ""
                 "$mark${c.name}  ·  ${c.description}  ·  ${FileOps.formatSize(c.size)}"
-            }) { confirm(activity, list[it]) }
+            }) { if (it == 0) confirmAll(activity, missing) else confirm(activity, list[it - 1]) }
             .show()
     }
 
+    /** Нельзя менять DLL, пока работают Windows-программы. */
+    private fun blockedByRunning(activity: Activity, title: String, list: List<Component>): Boolean {
+        if (list.all { it.isInstaller } || WineActivity.runningTitle == null) return false
+        AosDialog(activity).title(title)
+            .message("Сначала закройте открытые Windows-программы (кнопка ✕ в их окне), потом ставьте компоненты.")
+            .button("OK", primary = true).show()
+        return true
+    }
+
     private fun confirm(activity: Activity, c: Component) {
-        if (c.installerArgs == null && WineActivity.runningTitle != null) {
-            AosDialog(activity).title(c.name)
-                .message("Сначала закройте открытые Windows-программы (кнопка ✕ в их окне), потом ставьте компонент.")
-                .button("OK", primary = true).show()
-            return
-        }
+        if (blockedByRunning(activity, c.name, listOf(c))) return
         val again = isInstalled(activity, c.id)
         AosDialog(activity).title(c.name)
             .message("${c.description}.\n\nСкачать ${FileOps.formatSize(c.size)} и ${if (again) "установить заново" else "установить"}?")
             .button("Отмена")
-            .button("Установить", primary = true) { install(activity, c) }
+            .button("Установить", primary = true) { install(activity, listOf(c)) }
             .show()
     }
 
-    private fun install(activity: Activity, c: Component) {
+    private fun confirmAll(activity: Activity, missing: List<Component>) {
+        val title = "Установить всё"
+        if (missing.isEmpty()) {
+            AosDialog(activity).title(title).message("Все библиотеки Windows уже установлены ✔").button("OK", primary = true).show()
+            return
+        }
+        if (blockedByRunning(activity, title, missing)) return
+        AosDialog(activity).title(title)
+            .message("Будет установлено:\n" + missing.joinToString("\n") { "• ${it.name}" } +
+                "\n\nСкачать ${FileOps.formatSize(missing.sumOf { it.size })}. Нужен интернет (лучше Wi-Fi), займёт несколько минут.")
+            .button("Отмена")
+            .button("Установить", primary = true) { install(activity, missing) }
+            .show()
+    }
+
+    private fun install(activity: Activity, list: List<Component>) {
+        val title = list.singleOrNull()?.name ?: "Установка компонентов"
         val text = TextView(activity).apply {
             setTextColor(Ui.TEXT); textSize = 14f
             text = "Скачиваю…"
             setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 8))
         }
-        val dialog = AosDialog(activity).title(c.name).view(text).show()
+        val dialog = AosDialog(activity).title(title).view(text).show()
         dialog.setCancelable(false)
         thread {
-            val result = runCatching {
-                val dir = if (c.installerArgs != null) File(FileOps.programsDir, "Компоненты").apply { mkdirs() }
-                          else File(activity.cacheDir, "components").apply { mkdirs() }
-                val name = if (c.installerArgs != null) "${c.id}.${c.ext}" else "${c.id}.tar.gz"
-                val file = File(dir, name)
-                download(c.url, file) { done -> main.post { text.text = "Скачиваю… ${FileOps.formatSize(done)}" } }
-                if (c.sha256.isNotEmpty() && sha256(file) != c.sha256) { file.delete(); error("Файл повреждён при скачивании, попробуйте ещё раз") }
-                if (c.installerArgs == null) {
-                    main.post { text.text = "Устанавливаю…" }
-                    val target = if (c.intoRootfs) EngineManager.rootfsDir(activity) else File(WineRuntime.driveC(activity), "windows")
-                    GZIPInputStream(file.inputStream().buffered()).use { TarExtractor(target) { false }.extract(it) {} }
-                    if (c.id == "box64new") SystemSettings(activity).saveAll(mapOf(SystemSettings.BOX64_VERSION.key to 1))
-                    if (c.id == "mesanew") SystemSettings(activity).saveAll(mapOf(SystemSettings.GPU_DRIVER.key to 1))
-                    file.delete()
-                    setNativeOverrides(activity, c.dlls)
+            val errors = mutableListOf<String>()
+            val done = mutableListOf<Component>()
+            val installers = mutableListOf<Component>()
+            val dir = File(FileOps.programsDir, "Компоненты").apply { mkdirs() }
+            for ((i, c) in list.withIndex()) {
+                val head = if (list.size > 1) "(${i + 1} из ${list.size}) ${c.name}\n" else ""
+                val progress: (Long) -> Unit = { n -> main.post { text.text = "${head}Скачиваю… ${FileOps.formatSize(n)}" } }
+                runCatching {
+                    if (c.isInstaller) {
+                        for (s in c.steps) fetch(s.url, File(dir, s.file), s.sha256, progress)
+                        setNativeOverrides(activity, c.dlls)
+                        installers += c
+                    } else {
+                        val file = File(File(activity.cacheDir, "components").apply { mkdirs() }, "${c.id}.tar.gz")
+                        fetch(c.url, file, c.sha256, progress)
+                        main.post { text.text = "${head}Устанавливаю…" }
+                        val target = if (c.intoRootfs) EngineManager.rootfsDir(activity) else File(WineRuntime.driveC(activity), "windows")
+                        GZIPInputStream(file.inputStream().buffered()).use { TarExtractor(target) { false }.extract(it) {} }
+                        if (c.id == "box64new") SystemSettings(activity).saveAll(mapOf(SystemSettings.BOX64_VERSION.key to 1))
+                        if (c.id == "mesanew") SystemSettings(activity).saveAll(mapOf(SystemSettings.GPU_DRIVER.key to 1))
+                        file.delete()
+                        setNativeOverrides(activity, c.dlls)
+                        done += c
+                    }
                     prefs(activity).edit().putBoolean(c.id, true).apply()
-                }
-                file
+                }.onFailure { errors += "${c.name}: ${it.message ?: it.javaClass.simpleName}" }
             }
+            // установщики — по очереди в одном окне Windows (start /wait ждёт каждый)
+            val bat = if (installers.isEmpty()) null else runCatching {
+                File(dir, if (list.size == 1) "${list[0].id}.bat" else "aleksos-install.bat").also { f ->
+                    val lines = listOf("@echo off", "cd /d \"%~dp0\"") + installers.flatMap { c -> c.steps.map { s ->
+                        if (s.file.endsWith(".msi")) "start /wait msiexec /i ${s.file} ${s.args}" else "start /wait ${s.file} ${s.args}"
+                    } } + "exit"
+                    f.writeText(lines.joinToString("\r\n", postfix = "\r\n"), Charsets.US_ASCII)
+                }
+            }.onFailure { errors += "Установщики: ${it.message}" }.getOrNull()
             main.post {
                 dialog.dismiss()
-                result.onSuccess { file ->
-                    if (c.installerArgs != null) {
-                        // установщик Microsoft — запускаем в Windows, дальше он сам
-                        prefs(activity).edit().putBoolean(c.id, true).apply()
-                        WindowsEngine.runFile(activity, c.name, file, c.installerArgs)
-                    } else {
-                        AosDialog(activity).title(c.name).message(if (c.id == "box64new")
-                            "Box64 ${WineRuntime.BOX64_NEW} установлен ✔\n\nОн уже включён. Вернуть старую версию: BIOS → Kernel → «Версия Box64»."
-                            else if (c.id == "mesanew")
-                            "Новая графика (Mesa ${WineRuntime.MESA_NEW}) установлена ✔\n\nОна уже включена. Вернуть старую: BIOS → Графика → «Графический драйвер»."
-                            else "Компонент установлен ✔").button("OK", primary = true).show()
-                    }
-                }.onFailure {
-                    AosDialog(activity).title(c.name)
-                        .message("Не удалось установить: ${it.message ?: it.javaClass.simpleName}")
-                        .button("OK", primary = true).show()
+                val report = StringBuilder()
+                if (done.isNotEmpty()) report.append(when {
+                    list.size == 1 && done[0].id == "box64new" ->
+                        "Box64 ${WineRuntime.BOX64_NEW} установлен ✔\n\nОн уже включён. Вернуть старую версию: BIOS → Kernel → «Версия Box64»."
+                    list.size == 1 && done[0].id == "mesanew" ->
+                        "Новая графика (Mesa ${WineRuntime.MESA_NEW}) установлена ✔\n\nОна уже включена. Вернуть старую: BIOS → Графика → «Графический драйвер»."
+                    list.size == 1 -> "Компонент установлен ✔"
+                    else -> "Установлено ✔\n" + done.joinToString("\n") { "• ${it.name}" }
+                })
+                if (bat != null) {
+                    if (report.isNotEmpty()) report.append("\n\n")
+                    report.append("Сейчас откроется окно Windows: там по очереди запустятся установщики (" +
+                        installers.joinToString(", ") { it.name } + "). Ничего нажимать не нужно, это займёт несколько минут. " +
+                        "Когда окна установки закроются — всё готово.")
                 }
+                if (errors.isNotEmpty()) {
+                    if (report.isNotEmpty()) report.append("\n\n")
+                    report.append("Не удалось:\n" + errors.joinToString("\n") { "• $it" } + "\nПроверьте интернет и попробуйте ещё раз.")
+                }
+                AosDialog(activity).title(title).message(report.toString())
+                    .button("OK", primary = true) {
+                        if (bat != null) WindowsEngine.runFile(activity, title, bat)
+                    }.show()
             }
         }
+    }
+
+    /** Скачать файл (если такой уже скачан и сумма совпадает — не качать заново). */
+    private fun fetch(url: String, file: File, sha: String, progress: (Long) -> Unit) {
+        if (sha.isNotEmpty() && file.isFile && sha256(file) == sha) return
+        download(url, file, progress)
+        if (sha.isNotEmpty() && sha256(file) != sha) { file.delete(); error("файл повреждён при скачивании") }
     }
 
     private fun loadList(): List<Component> = loadBox64() + loadMesa() + loadIcu() + loadDlls()

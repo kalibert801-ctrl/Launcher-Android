@@ -40,13 +40,23 @@ jobs:
           for dll in mfc42.dll mfc42u.dll msvcp60.dll msvcirt.dll; do
             f=$(find work/vc6dll -iname "$dll" | head -1); cp "$f" "pkg/vcrun6/syswow64/$dll"
           done
+          # --- OpenAL Soft (LGPL, openal-soft.org): OpenAL32.dll для звука в играх ---
+          curl -fL --retry 3 -o work/openal.zip "https://openal-soft.org/openal-binaries/openal-soft-1.24.3-bin.zip"
+          echo "03c8c0c0bcdba9d3fb54b0d3c2f9a565f81b3e2a19a538dd394f9b8cb6caaa22  work/openal.zip" | sha256sum -c -
+          (cd work && unzip -q openal.zip)
+          OA=work/openal-soft-1.24.3-bin
+          mkdir -p pkg/openal/syswow64 pkg/openal/system32 pkg/openal/aleksos-licenses
+          for a in "Win32 syswow64" "Win64 system32"; do set -- $a
+            cp "$OA/bin/$1/soft_oal.dll" "pkg/openal/$2/OpenAL32.dll"; cp "$OA/bin/$1/soft_oal.dll" "pkg/openal/$2/soft_oal.dll"
+          done
+          cp "$OA/COPYING" pkg/openal/aleksos-licenses/openal-soft-COPYING.txt
           # --- компоненты Winlator ---
           for c in direct3d directsound directmusic directshow directplay vcrun2010 wmdecoder; do
             curl -fL --retry 3 -o work/$c.tzst "$RAW/$c.tzst"
             mkdir -p pkg/$c && tar --zstd -xf work/$c.tzst -C pkg/$c
           done
           curl -fL --retry 3 -o work/wincomponents.json "$RAW/wincomponents.json"
-          for c in vcrun6 direct3d directsound directmusic directshow directplay vcrun2010 wmdecoder; do
+          for c in vcrun6 openal direct3d directsound directmusic directshow directplay vcrun2010 wmdecoder; do
             tar --format=gnu --owner=0 --group=0 -C pkg/$c -czf out/$c.tar.gz .
           done
           python3 - <<'PY'
@@ -54,8 +64,10 @@ jobs:
           n = os.environ["N"]
           win = json.load(open("work/wincomponents.json"))
           win["vcrun6"] = ["mfc42", "mfc42u", "msvcp60", "msvcirt"]
+          win["openal"] = ["openal32", "soft_oal"]
           info = {
             "vcrun6": ("Visual C++ 6 (MFC42)", "Нужен старым программам и установщикам с оформлением"),
+            "openal": ("OpenAL (OpenAL Soft 1.24.3)", "Объёмный звук во многих играх (GTA San Andreas, Half-Life 2 и др.)"),
             "vcrun2010": ("Visual C++ 2010", "Библиотеки msvcr100/msvcp100"),
             "direct3d": ("DirectX 9–11 (d3dx)", "Дополнительные библиотеки DirectX для игр"),
             "directsound": ("DirectSound", "Звук в старых играх"),
@@ -85,7 +97,7 @@ jobs:
           name: Компоненты Windows для AleksOS, набор ${{ env.N }}
           body: |
             Дополнительные библиотеки Windows для AleksOS (ставятся из «Пуск → Компоненты Windows»).
-            Visual C++ 6 — распространяемый пакет Microsoft; остальные наборы — из Winlator Cmod (MIT).
+            Visual C++ 6 — распространяемый пакет Microsoft; OpenAL Soft — openal-soft.org (LGPL, исходники там же); остальные наборы — из Winlator Cmod (MIT).
           files: out/*
           prerelease: true
           make_latest: false

@@ -64,7 +64,7 @@ Adreno 7xx хорошо поддерживается драйвером Turnip (
   Установщики: VAG-COM 4.09 запускается (просит Wine Gecko — скачивается кнопкой «Установить»).
   Репак-установщики Inno Setup со скином (isskin.dll) падают: нет MFC42.DLL (в Wine её нет) — нужен будет
   «Компоненты Windows» (✅ сделано: `WindowsComponents.kt`, «Пуск → Компоненты Windows»; наборы DLL
-  собирает `.github/workflows/components.yml` → Release components-N; VC++ 2015–2022 — установщик Microsoft в Wine). В интерфейсе движок называется «Windows Kernel» (решение владельца).
+  собирает `.github/workflows/components.yml` → Release components-N; VC++ 2005/2008/2012/2013/2015–2022, Wine Mono, Wine Gecko, PhysX — официальные установщики в Wine (адреса и sha256 как в winetricks), запускаются по очереди одним .bat (`start /wait`); OpenAL Soft — в components-2; кнопка «Установить всё нужное» ставит всё, кроме новых Box64/Mesa). XNA отдельно не ставим: она есть в Wine Mono (FNA). В интерфейсе движок называется «Windows Kernel» (решение владельца).
 - Владелец смотрит работу через Remote Control с телефона: кнопки-вопросы и картинки там не видны,
   поэтому вопросы задавать обычным текстом.
 
