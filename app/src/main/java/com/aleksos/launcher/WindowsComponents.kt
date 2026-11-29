@@ -84,8 +84,9 @@ object WindowsComponents {
             Step("vcrun2022_x64.exe", "https://aka.ms/vs/17/release/vc_redist.x64.exe", 25L shl 20, "", "/passive /norestart")),
         installer("physx", "NVIDIA PhysX", "Физика в играх 2008–2013 годов (Mafia II, Metro, Mirror's Edge и др.)",
             emptyList(),
-            Step("physx.exe", "https://us.download.nvidia.com/Windows/9.23.1019/PhysX_9.23.1019_SystemSoftware.exe", 29417888L,
-                "9b42b84e881769d681e09f62a1b51532616b2e6a2d5d99d0ccae6eb5fbbc208c", "/s")),
+            // «Legacy» .msi: новый установщик 9.23 (NVI2) под Wine зависает на «Processing Package Display.PhysX»
+            Step("physx_legacy.msi", "https://us.download.nvidia.com/Windows/9.13.1220/PhysX-9.13.1220-SystemSoftware.msi", 41177600L,
+                "573d34d13c3cf7ddd41f232ac17752b3f55521f5b2c17146ee1a1de9d1333fb6", "/qb")),
     )
 
     /** Это не библиотеки Windows, а другие версии частей ядра — «Установить всё» их не трогает. */
