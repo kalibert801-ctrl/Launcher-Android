@@ -327,6 +327,7 @@ class WineActivity : Activity() {
             .title(title)
             .message("$message\n\nЖурнал Windows Kernel поможет найти причину.")
             .button("Закрыть") { close() }
+            .button("Перезапустить") { restart() }
             .button("Журнал", primary = true) { showLog() }
             .show()
     }
@@ -390,6 +391,7 @@ class WineActivity : Activity() {
             "Esc" to { tapKey(KeyEvent.KEYCODE_ESCAPE) },
             "Enter" to { tapKey(KeyEvent.KEYCODE_ENTER) },
             "Журнал Windows Kernel" to { showLog() },
+            "Перезапустить программу" to { confirmRestart() },
             "Закрыть программу" to { confirmClose() },
         )
         AosDialog(this).title(title).items(actions.map { it.first }) { actions[it].second() }.show()
@@ -402,6 +404,31 @@ class WineActivity : Activity() {
             .button("Отмена")
             .button("Закрыть", primary = true) { close() }
             .show()
+    }
+
+    private fun confirmRestart() {
+        AosDialog(this)
+            .title(title)
+            .message("Перезапустить «$title»? Программа (и всё, что открыто в этом окне Windows) закроется и запустится заново. Несохранённые данные пропадут.")
+            .button("Отмена")
+            .button("Перезапустить", primary = true) { restart() }
+            .show()
+    }
+
+    /** Закрыть Windows целиком и запустить программу заново (как «Перезагрузка»). */
+    private fun restart() {
+        val command = intent.getStringExtra(EXTRA_COMMAND) ?: return close()
+        val app = applicationContext
+        val name = title
+        WineRuntime.writeLog("=== Перезапуск «$name» ===")
+        closing = true
+        runningTitle = null
+        thread {
+            stopAll()
+            Thread.sleep(1500)   // дать процессам Wine завершиться и освободить X-сервер
+            main.post { start(app, name, command) }
+        }
+        finishAndRemoveTask()
     }
 
     private fun close() {
