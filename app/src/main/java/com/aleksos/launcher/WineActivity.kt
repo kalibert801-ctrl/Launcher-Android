@@ -145,6 +145,52 @@ class WineActivity : Activity() {
         runningTitle = title
         startedAt = System.currentTimeMillis()
         thread(name = "wine-start") { startWine(command, screen) }
+        // установщики компонентов (.bat) идут долго и без окон — их окно не закрываем само
+        if (!command.contains(".bat", ignoreCase = true)) thread(name = "window-watch") { watchProgramWindows() }
+    }
+
+    /**
+     * Окно Windows живёт, пока живут окна программ: когда все программы закрылись (сами или кнопкой ✕
+     * внутри Windows) и 8 секунд не появилось новых окон, закрываем и окно AleksOS.
+     * Программу узнаём по WM_CLASS окна X («notepad.exe»); рабочий стол и панель задач — это explorer.exe.
+     */
+    private fun watchProgramWindows() {
+        var seen = false
+        var emptySince = 0L
+        while (!closing) {
+            Thread.sleep(2000)
+            if (closing || environment == null) continue
+            val programs = runCatching { programWindows() }.getOrNull() ?: continue
+            val now = System.currentTimeMillis()
+            if (programs.isNotEmpty()) {
+                if (!seen) WineRuntime.writeLog("Окна программ: ${programs.joinToString()}")
+                seen = true; emptySince = 0L
+            } else if (seen) {
+                if (emptySince == 0L) emptySince = now
+                else if (now - emptySince >= 8000) {
+                    WineRuntime.writeLog("Все окна программ закрыты — закрываю окно Windows")
+                    main.post { if (!closing && !isFinishing) close() }
+                    return
+                }
+            }
+        }
+    }
+
+    private fun programWindows(): Set<String> {
+        val result = HashSet<String>()
+        xServer.lock(XServer.Lockable.WINDOW_MANAGER).use {
+            fun walk(w: com.winlator.xserver.Window) {
+                for (child in w.children) {
+                    if (child.attributes.isMapped && child.width > 1 && child.height > 1) {
+                        val cls = child.className.lowercase().trim()
+                        if (cls.isNotEmpty() && !cls.startsWith("explorer.exe")) result += cls
+                    }
+                    walk(child)
+                }
+            }
+            walk(xServer.windowManager.rootWindow)
+        }
+        return result
     }
 
     /** Размер экрана Windows: «Авто» — по размеру окна, крупно (как 160 dpi), иначе из BIOS. */
