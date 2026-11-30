@@ -119,14 +119,25 @@ object WindowsComponents {
             "mesanew" -> WineRuntime.mesaNewInstalled(context)
             "icu" -> File(windows, "system32/icuuc.dll").isFile
             "vcrun2005" -> sxsNative(windows, "microsoft.vc80.crt", "msvcr80.dll")
-            "vcrun2008" -> sxsNative(windows, "microsoft.vc90.crt", "msvcr90.dll")
+            // CRT 2008 у Wine своя той же версии (9.0.30729.6161) — установщик её не заменяет; MFC в Wine нет — по ней и проверяем
+            "vcrun2008" -> sxsNative(windows, "microsoft.vc90.mfc", "mfc90.dll")
             "vcrun2012" -> both("msvcp110.dll")
             "vcrun2013" -> both("msvcp120.dll")
             "vcrun2022" -> both("msvcp140.dll")
-            "physx" -> File(windows, "syswow64/PhysXLoader.dll").isFile || File(windows, "system32/PhysXLoader.dll").isFile
+            // PhysX кладёт PhysXLoader.dll в Program Files (x86)\NVIDIA Corporation\PhysX\Common и дописывает эту папку в PATH
+            "physx" -> listOf("Program Files (x86)", "Program Files").any {
+                File(WineRuntime.driveC(context), "$it/NVIDIA Corporation/PhysX/Common/PhysXLoader.dll").isFile
+            } && systemRegContains(context, "PhysX\\\\Common")
             else -> prefs(context).getBoolean(id, false)
         }
     }
+
+    /** Есть ли текст в реестре Windows (system.reg; «\» там записаны как «\\»). */
+    private fun systemRegContains(context: Context, text: String): Boolean = runCatching {
+        File(EngineManager.rootfsDir(context), "home/xuser/.wine/system.reg").bufferedReader().useLines { lines ->
+            lines.any { it.contains(text, ignoreCase = true) }
+        }
+    }.getOrDefault(false)
 
     /** VC++ 2005/2008 кладут DLL в WinSxS; у Wine там свои заглушки — ищем настоящую 32- и 64-битную. */
     private fun sxsNative(windows: File, assembly: String, dll: String): Boolean {

@@ -148,14 +148,18 @@ class WineActivity : Activity() {
         thread(name = "program-watch") { watchPrograms(command.contains(".bat", ignoreCase = true)) }
     }
 
-    /** Служебные процессы Wine: рабочий стол, службы, winhandler — они работают всегда и программами не считаются. */
+    /**
+     * Служебные процессы Wine: рабочий стол, службы, winhandler — они работают всегда и программами не считаются.
+     * start.exe только запускает программу (сама программа видна своим процессом), но иногда остаётся висеть.
+     */
     private val systemProcesses = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe",
         "rpcss.exe", "winhandler.exe", "conhost.exe", "rundll32.exe", "tabtip.exe", "wineboot.exe", "winemenubuilder.exe",
-        "dllhost.exe", "wmiprvse.exe", "mscorsvw.exe")
+        "dllhost.exe", "wmiprvse.exe", "mscorsvw.exe", "start.exe")
 
     /**
      * Окно Windows живёт, пока работают программы. Раз в 1,5 секунды спрашиваем winhandler.exe список
-     * процессов Wine (как «Диспетчер задач»): когда программ не осталось 5 секунд подряд — закрываем окно.
+     * процессов Wine (как «Диспетчер задач»): когда программ не осталось 10 секунд подряд — закрываем окно
+     * (10 с — потому что новый процесс под Box64 появляется в списке не сразу: лаунчер → игра).
      * По процессам, а не по окнам: свёрнутая программа, программа в трее или игра, которая долго
      * загружается без окна, — живы, и окно не закроется у них «под носом».
      * Если программа закрылась, так и не показав окна, — это похоже на сбой: окно не закрываем, показываем журнал.
@@ -194,14 +198,14 @@ class WineActivity : Activity() {
             }
             if (firstSeenAt == 0L) {
                 // команда отправлена, а программа так и не появилась (не нашлась, не хватает DLL…)
-                if (now - readyAt > 20_000) {
+                if (now - readyAt > 25_000) {
                     main.post { onProgramsEnded(installerBat, false, 0L) }
                     return
                 }
                 continue
             }
             if (emptySince == 0L) emptySince = now
-            if (now - emptySince >= 5000) {
+            if (now - emptySince >= 10_000) {
                 val ran = lastSeenAt - firstSeenAt
                 val wasShown = shown
                 main.post { onProgramsEnded(installerBat, wasShown, ran) }
