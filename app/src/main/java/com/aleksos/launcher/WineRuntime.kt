@@ -23,6 +23,12 @@ object WineRuntime {
     @Volatile private var logSize = 0L
     private const val LOG_LIMIT = 2L * 1024 * 1024
 
+    /** Строка отладки Wine: «0138:trace:seh:…», «0024:err:…». */
+    private val wineDebugLine = Regex("^[0-9a-f]{4}:(trace|warn|fixme|err):")
+    private val hexNumber = Regex("[0-9A-Fa-f]{6,}")
+    private val repeats = HashMap<String, Int>()
+    private var skipped = 0
+
     init {
         // Вывод программ всегда читается (иначе Wine может «застрять» на полном буфере вывода)
         ProcessHelper.addDebugCallback { line -> writeLog(line) }
@@ -41,6 +47,8 @@ object WineRuntime {
         synchronized(this) {
             runCatching { logWriter?.close() }
             logSize = 0
+            repeats.clear()
+            skipped = 0
             logWriter = runCatching { FileWriter(logFile(context), false) }.getOrNull()
         }
         if (previous.isNotEmpty()) {
@@ -54,10 +62,26 @@ object WineRuntime {
         synchronized(this) {
             val w = logWriter ?: return
             if (logSize > LOG_LIMIT) return
-            runCatching {
-                w.write(line); w.write("\n"); w.flush()
-                logSize += line.length + 1
+            // одинаковые строки отладки Wine (отличаются только адресами) — не больше 3 раз, остальное считаем:
+            // иначе тысячи повторов вытесняют из журнала всё важное и тормозят программу
+            if (wineDebugLine.containsMatchIn(line)) {
+                val key = hexNumber.replace(line.substring(5), "#")
+                if (repeats.size > 20_000) repeats.clear()
+                val n = (repeats[key] ?: 0) + 1
+                repeats[key] = n
+                if (n > 3) {
+                    if (++skipped % 2000 == 0) write(w, "… пропущено повторяющихся строк Wine: $skipped")
+                    return
+                }
             }
+            write(w, line)
+        }
+    }
+
+    private fun write(w: FileWriter, line: String) {
+        runCatching {
+            w.write(line); w.write("\n"); w.flush()
+            logSize += line.length + 1
         }
     }
 
@@ -409,7 +433,12 @@ object WineRuntime {
         env.put("OPENBLAS_NUM_THREADS", "1")
         env.put("OMP_NUM_THREADS", "1")
         // «Подробный журнал» (BIOS → Kernel): каждая загруженная DLL и исключения — видно, где программа застряла
-        env.put("WINEDEBUG", if (SystemSettings(context).get(SystemSettings.LOG_DETAIL) == 1) "fixme-all,+loaddll,+seh" else "fixme-all")
+        // «Графика»: вызовы OpenGL (wgl) и сообщения самой программы (OutputDebugString — так пишет, например, Qt)
+        env.put("WINEDEBUG", when (SystemSettings(context).get(SystemSettings.LOG_DETAIL)) {
+            1 -> "fixme-all,+loaddll,+seh"
+            2 -> "fixme-all,+wgl,+debugstr"
+            else -> "fixme-all"
+        })
         // Русский язык и кодировка Windows-1251 (если русская локаль установлена)
         val locale = if (hasRussianLocale(context)) RU_LOCALE else "en_US.utf8"
         env.put("LC_ALL", locale)

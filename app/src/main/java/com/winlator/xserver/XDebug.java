@@ -14,7 +14,7 @@ public final class XDebug {
         Consumer<String> s = sink;
         if (s == null) return;
         synchronized (seen) {
-            if (seen.size() >= 60 || !seen.add(line)) return;
+            if (seen.size() >= 150 || !seen.add(line)) return;
         }
         s.accept("X: " + line);
     }

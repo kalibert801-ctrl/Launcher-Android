@@ -252,6 +252,24 @@ class WineActivity : Activity() {
     /** Своё разрешение для программы (☰ → «Разрешение экрана»); ключ — команда запуска. */
     private fun resolutionPrefs() = getSharedPreferences("program_resolution", MODE_PRIVATE)
 
+    // ---------- Программный OpenGL (если окно программы чёрное) ----------
+
+    private fun softwareGlPrefs() = getSharedPreferences("program_software_gl", MODE_PRIVATE)
+
+    private fun softwareGl() = softwareGlPrefs().getBoolean(sessionCommand(), false)
+
+    private fun toggleSoftwareGl() {
+        val on = !softwareGl()
+        softwareGlPrefs().edit().putBoolean(sessionCommand(), on).apply()
+        AosDialog(this).title(title)
+            .message((if (on) "OpenGL будет рисовать процессор (медленнее, но без драйвера видеочипа) — так можно проверить, " +
+                "виноват ли драйвер, если окно программы чёрное." else "OpenGL снова рисует видеочип.") +
+                "\n\nВключится после перезапуска программы. Перезапустить сейчас? Несохранённые данные пропадут.")
+            .button("Позже")
+            .button("Перезапустить", primary = true) { restart() }
+            .show()
+    }
+
     private fun sessionCommand() = intent.getStringExtra(EXTRA_COMMAND).orEmpty()
 
     /** Выбранное разрешение: своё у программы или из BIOS («Авто», «800×600»…). */
@@ -328,6 +346,7 @@ class WineActivity : Activity() {
             val launcher = GuestProgramLauncherComponent()
             desktopArg = "/desktop=shell,${screen.first}x${screen.second}"
             WineRuntime.writeLog("Экран Windows: ${screen.first}x${screen.second}, DirectX: ${SystemSettings(this).valueOf(SystemSettings.DIRECTX)}, Box64: ${SystemSettings(this).valueOf(SystemSettings.BOX64)}, вывод: ${SystemSettings(this).valueOf(SystemSettings.PRESENT)}, журнал: ${SystemSettings(this).valueOf(SystemSettings.LOG_DETAIL)}, AleksOS build-${Updater.currentBuild(this)}")
+            if (softwareGl()) WineRuntime.writeLog("OpenGL: программная отрисовка (softpipe) — включено в ☰")
             val handlerExe = File(imageFs.rootDir, "home/xuser/.wine/drive_c/windows/winhandler.exe")
             // winhandler.exe живёт внутри Wine и по команде из AleksOS запускает программы —
             // так все программы работают в одном Wine (отдельные процессы Wine не запускались)
@@ -375,7 +394,13 @@ class WineActivity : Activity() {
     }
 
     private fun configure(launcher: GuestProgramLauncherComponent) {
-        launcher.setEnvVars(WineRuntime.envVars(this))
+        val env = WineRuntime.envVars(this)
+        // ☰ → «Программный OpenGL»: Mesa рисует процессором (softpipe), а не видеочипом (zink) — проверка/обход чёрного окна
+        if (softwareGl()) {
+            env.put("GALLIUM_DRIVER", "softpipe")
+            env.put("LIBGL_ALWAYS_SOFTWARE", "1")
+        }
+        launcher.setEnvVars(env)
         launcher.setBox64EnvVars(WineRuntime.box64EnvVars(this))
         launcher.setBindingPaths(arrayOf(FileOps.storageRoot.absolutePath))
         // рабочая папка — AleksOS (в Windows это диск D:)
@@ -475,7 +500,7 @@ class WineActivity : Activity() {
 
     private fun showLog() {
         val text = TextView(this).apply {
-            this.text = WineRuntime.readLogTail(this@WineActivity, 120)
+            this.text = WineRuntime.readLogTail(this@WineActivity, 400)
             setTextColor(Ui.TEXT)
             textSize = 10f
             typeface = Typeface.MONOSPACE
@@ -533,6 +558,7 @@ class WineActivity : Activity() {
             "Enter" to { tapKey(KeyEvent.KEYCODE_ENTER) },
             "Журнал Windows Kernel" to { showLog() },
             "Разрешение экрана (сейчас ${xServer.screenInfo.width}×${xServer.screenInfo.height})" to { chooseResolution() },
+            "Программный OpenGL: ${if (softwareGl()) "включён" else "выключен"} (если окно чёрное)" to { toggleSoftwareGl() },
             "Перезапустить программу" to { confirmRestart() },
             "Закрыть программу" to { confirmClose() },
         )

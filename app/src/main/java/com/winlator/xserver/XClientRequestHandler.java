@@ -407,6 +407,9 @@ public class XClientRequestHandler implements RequestHandler {
         }
         catch (XRequestError e) {
             client.skipRequest();
+            // AleksOS: ошибки X в журнал — по ним видно, какой запрос программы X-сервер не выполнил
+            XDebug.log("ошибка X " + e.getClass().getSimpleName() + " на запрос " + (opcode & 0xFF) +
+                (opcode < 0 ? "." + (client.getRequestData() & 0xFF) : ""));
             e.sendError(client, opcode);
         }
 
