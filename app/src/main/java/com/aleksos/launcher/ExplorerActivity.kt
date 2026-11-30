@@ -333,6 +333,11 @@ class ExplorerActivity : Activity() {
 
     private fun goUp() {
         val dir = currentDir ?: return
+        // внутри диска C: Windows — вверх до его корня, выше — «Этот телефон»
+        val driveC = WineRuntime.driveC(this).canonicalFile
+        val canonical = dir.canonicalFile
+        if (canonical.path == driveC.path) { navigate(null); return }
+        if (canonical.path.startsWith(driveC.path + "/")) { navigate(canonical.parentFile); return }
         val root = FileOps.storageRoot.canonicalFile
         val parent = dir.parentFile
         // выше корня памяти — «Этот телефон»
@@ -438,6 +443,13 @@ class ExplorerActivity : Activity() {
         quick.forEach { (title, dir) ->
             if (dir.isDirectory) list += Entry(dir, title, FileIconDrawable.folder(), "Папка")
         }
+        // диск C: Windows Kernel (лежит внутри AleksOS, другие приложения его не видят)
+        if (EngineManager.isInstalled(this)) {
+            val driveC = WineRuntime.driveC(this)
+            if (driveC.isDirectory) list += Entry(driveC, "Диск C: (Windows)", FileIconDrawable.drive(), "Программы, их настройки и журналы")
+            val appData = File(driveC, "users/xuser/AppData/Roaming")
+            if (appData.isDirectory) list += Entry(appData, "AppData (настройки программ Windows)", FileIconDrawable.folder(), "Папка")
+        }
         return list
     }
 
@@ -451,11 +463,16 @@ class ExplorerActivity : Activity() {
     private fun displayName(dir: File): String =
         if (dir.canonicalPath == FileOps.storageRoot.canonicalPath) "Внутренняя память"
         else if (dir.canonicalPath == FileOps.desktopDir.canonicalPath) "Рабочий стол"
+        else if (dir.canonicalPath == WineRuntime.driveC(this).canonicalPath) "Диск C: (Windows)"
         else dir.name
 
     private fun addressOf(dir: File): String {
         val rootPath = FileOps.storageRoot.canonicalPath
         val path = dir.canonicalPath
+        val driveC = WineRuntime.driveC(this).canonicalPath
+        if (path == driveC || path.startsWith("$driveC/")) {
+            return "Диск C:" + path.removePrefix(driveC).replace("/", " › ")
+        }
         val aleksosPath = FileOps.aleksosDir.canonicalPath
         if (path == aleksosPath || path.startsWith(aleksosPath + "/")) {
             return "AleksOS" + path.removePrefix(aleksosPath).replace("/", " › ")

@@ -14,12 +14,17 @@ object FileMenu {
     /** Меню по долгому нажатию на файл/папку. */
     fun show(activity: Activity, file: File, onOpen: (File) -> Unit, onChanged: () -> Unit) {
         val actions = ArrayList<Pair<String, () -> Unit>>()
+        // системную папку Windows (C:\windows) не ломаем: там нельзя удалять, переименовывать и вырезать
+        val system = runCatching {
+            val windows = File(WineRuntime.driveC(activity), "windows").canonicalPath
+            file.canonicalPath.let { it == windows || it.startsWith("$windows/") }
+        }.getOrDefault(false)
         actions += "Открыть" to { onOpen(file) }
         actions += "Копировать" to { FileOps.copyToClipboard(file, cut = false); toast(activity, "Скопировано: ${file.name}") }
-        actions += "Вырезать" to { FileOps.copyToClipboard(file, cut = true); toast(activity, "Вырезано: ${file.name}") }
+        if (!system) actions += "Вырезать" to { FileOps.copyToClipboard(file, cut = true); toast(activity, "Вырезано: ${file.name}") }
         if (file.isDirectory && FileOps.clipboard != null) actions += "Вставить сюда" to { paste(activity, file, onChanged) }
-        actions += "Переименовать" to { rename(activity, file, onChanged) }
-        actions += "Удалить" to { confirmDelete(activity, file, onChanged) }
+        if (!system) actions += "Переименовать" to { rename(activity, file, onChanged) }
+        if (!system) actions += "Удалить" to { confirmDelete(activity, file, onChanged) }
         if (file.isFile) actions += "Отправить…" to { FileOps.share(activity, file) }
         actions += "Свойства" to { properties(activity, file) }
 

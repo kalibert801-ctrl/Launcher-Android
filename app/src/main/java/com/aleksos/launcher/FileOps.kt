@@ -224,8 +224,12 @@ object FileOps {
 
     // ---------- Открытие файлов в Android-приложениях ----------
 
-    fun mimeType(file: File): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+    fun mimeType(file: File): String {
+        val ext = file.extension.lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            // журналы и настройки Windows-программ — обычный текст
+            ?: if (ext in setOf("log", "ini", "cfg", "conf", "reg", "bat", "cmd", "inf", "nfo")) "text/plain" else "*/*"
+    }
 
     fun open(context: Context, file: File) {
         val uri = FilesProvider.uriFor(file)
@@ -259,8 +263,10 @@ class FilesProvider : ContentProvider() {
     private fun fileOf(uri: Uri): File {
         val path = uri.pathSegments.drop(1).joinToString("/")
         val file = File("/$path").canonicalFile
-        // отдаём только файлы из памяти телефона
-        if (!file.path.startsWith(FileOps.storageRoot.canonicalPath)) throw SecurityException("Нет доступа")
+        // отдаём только файлы из памяти телефона и с диска C: Windows (только чтение — журналы, настройки)
+        val driveC = context?.let { WineRuntime.driveC(it).canonicalPath + "/" }
+        if (!file.path.startsWith(FileOps.storageRoot.canonicalPath) && (driveC == null || !file.path.startsWith(driveC)))
+            throw SecurityException("Нет доступа")
         return file
     }
 
