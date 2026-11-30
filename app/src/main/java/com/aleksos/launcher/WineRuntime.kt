@@ -94,6 +94,7 @@ object WineRuntime {
         runCatching { applyGraphicsDriver(context, rootfs) }.onFailure { writeLog("Графика: $it") }
         runCatching { setAudioDriver(context, rootfs) }.onFailure { writeLog("Звук: $it") }
         runCatching { applyWindowsVersion(context, rootfs) }.onFailure { writeLog("Версия Windows: $it") }
+        runCatching { applyNetworkAdaptersWorkaround(rootfs) }.onFailure { writeLog("Сеть: $it") }
         runCatching { WineStubPatches.apply(rootfs) }.onFailure { writeLog("Заплатки Wine: $it") }
 
         File(rootfs, "tmp").mkdirs()
@@ -211,6 +212,21 @@ object WineRuntime {
         writeLog("Версия Windows: ${SystemSettings(context).valueOf(SystemSettings.WINDOWS_VERSION)} (${info.nt}.${info.build})")
     }
 
+    /**
+     * Android 15+: if_nameindex() всегда возвращает ошибку (SELinux запрещает приложениям netlink RTM_GETLINK),
+     * а nsiproxy.sys в Wine 9.2 это не проверяет: падает, не отпустив блокировку, и все запросы сетевых
+     * адаптеров (GetAdaptersInfo, UuidCreateSequential, ipconfig, .NET NetworkInterface…) висят вечно —
+     * например, Python 3.12+ зависает на «import uuid» (Layerforge на «Загружаю 3D-движок»).
+     * В Wine это исправлено в MR 10628; у нас выключаем службу nsiproxy — такие запросы сразу получают
+     * ошибку «адаптеров нет». Интернет (сокеты, DNS) от неё не зависит.
+     */
+    private fun applyNetworkAdaptersWorkaround(rootfs: File) {
+        val broken = android.os.Build.VERSION.SDK_INT >= 35
+        setRegistryValues(File(rootfs, "home/xuser/.wine/system.reg"), "System\\\\CurrentControlSet\\\\Services\\\\nsiproxy",
+            mapOf("\"Start\"" to if (broken) "dword:00000004" else "dword:00000002"))
+        if (broken) writeLog("Сеть: служба nsiproxy выключена (Android 15+: список сетевых адаптеров в Wine 9.2 зависал)")
+    }
+
     private fun setAudioDriver(context: Context, rootfs: File) {
         val driver = if (usePulseAudio(context)) "pulse" else "alsa"
         setRegistryValues(File(rootfs, "home/xuser/.wine/user.reg"), "Software\\\\Wine\\\\Drivers", mapOf("\"Audio\"" to "\"$driver\""))
@@ -231,7 +247,7 @@ object WineRuntime {
         val header = "[$key]"
         val lines = values.mapNotNull { (k, v) -> v?.let { "$k=$it" } }
         val removed = values.filterValues { it == null }.keys
-        val start = text.indexOf(header)
+        val start = text.indexOf(header, ignoreCase = true)   // имена разделов реестра — без учёта регистра
         val updated = if (start < 0) {
             text.trimEnd() + "\n\n$header\n" + lines.joinToString("\n") + "\n"
         } else {

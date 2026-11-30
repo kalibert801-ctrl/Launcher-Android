@@ -77,6 +77,10 @@ Adreno 7xx хорошо поддерживается драйвером Turnip (
   Разрешение «Авто» — не меньше 800×600 (Wine 9.2 в виртуальном рабочем столе даёт играм только режимы,
   которые помещаются в X-экран); своё разрешение для программы: ☰ → «Разрешение экрана» (prefs по команде).
   Wine Mono — 9.0.0 (её ждёт Wine 9.2, sha как в appwiz.cpl).
+  Android 15+ (у владельца Android 16): if_nameindex() → EACCES (SELinux, netlink RTM_GETLINK), nsiproxy.sys
+  Wine 9.2 разыменовывает NULL и держит мьютекс → GetAdaptersInfo/UuidCreateSequential висят вечно (Python 3.12+
+  «import uuid» → Layerforge на «Загружаю 3D-движок»; startup.log faulthandler: uuid.py:573 → _uuid exec).
+  Исправлено в Wine MR 10628; у нас `applyNetworkAdaptersWorkaround`: служба nsiproxy Start=4 при SDK ≥ 35.
   Установщики: VAG-COM 4.09 запускается (просит Wine Gecko — скачивается кнопкой «Установить»).
   Репак-установщики Inno Setup со скином (isskin.dll) падают: нет MFC42.DLL (в Wine её нет) — нужен будет
   «Компоненты Windows» (✅ сделано: `WindowsComponents.kt`, «Пуск → Компоненты Windows»; наборы DLL
