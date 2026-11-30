@@ -92,13 +92,13 @@ jobs:
           D="pkg/usr/lib/aarch64-linux-gnu/aleksos-mesa-$V"
           mkdir -p "$D"
           cp out/libGL.so.1.7.0 out/libvulkan_freedreno.so "$D/"
-          # по этому файлу AleksOS понимает, что установлена нужная сборка пакета
-          echo "$P" > "$D/REVISION"
           # недостающие системные библиотеки — сразу в общую папку библиотек образа
           cp out/libxshmfence.so.1 out/libxcb-xfixes.so.0 pkg/usr/lib/aarch64-linux-gnu/
           chmod 755 "$D"/*
           # какие системные библиотеки нужны (проверка совместимости с образом ядра)
           for f in "$D"/* pkg/usr/lib/aarch64-linux-gnu/*.so*; do echo "== $f"; readelf -d "$f" | grep NEEDED; done
+          # по этому файлу AleksOS понимает, что установлена нужная сборка пакета (после проверки: это не библиотека)
+          echo "$P" > "$D/REVISION"
           tar --format=gnu --owner=0 --group=0 -C pkg -czf "mesa-$P.tar.gz" .
           SIZE=$(stat -c %s "mesa-$P.tar.gz"); SHA=$(sha256sum "mesa-$P.tar.gz" | cut -d' ' -f1)
           echo "{\"version\":\"$P\",\"url\":\"https://github.com/${{ github.repository }}/releases/download/mesa-$P/mesa-$P.tar.gz\",\"size\":$SIZE,\"sha256\":\"$SHA\"}" > "mesa-$P.json"
