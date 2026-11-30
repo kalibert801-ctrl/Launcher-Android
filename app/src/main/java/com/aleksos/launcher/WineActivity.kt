@@ -93,7 +93,7 @@ class WineActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var xServer: XServer
     private lateinit var xServerView: WineSurface
-    private var environment: XEnvironment? = null
+    @Volatile private var environment: XEnvironment? = null
     private lateinit var status: TextView
     private var title = "Windows"
     private var startedAt = 0L
@@ -145,62 +145,146 @@ class WineActivity : Activity() {
         runningTitle = title
         startedAt = System.currentTimeMillis()
         thread(name = "wine-start") { startWine(command, screen) }
-        // установщики компонентов (.bat) идут долго и без окон — их окно не закрываем само
-        if (!command.contains(".bat", ignoreCase = true)) thread(name = "window-watch") { watchProgramWindows() }
+        thread(name = "program-watch") { watchPrograms(command.contains(".bat", ignoreCase = true)) }
     }
 
+    /** Служебные процессы Wine: рабочий стол, службы, winhandler — они работают всегда и программами не считаются. */
+    private val systemProcesses = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe",
+        "rpcss.exe", "winhandler.exe", "conhost.exe", "rundll32.exe", "tabtip.exe", "wineboot.exe", "winemenubuilder.exe",
+        "dllhost.exe", "wmiprvse.exe", "mscorsvw.exe")
+
     /**
-     * Окно Windows живёт, пока живут окна программ: когда все программы закрылись (сами или кнопкой ✕
-     * внутри Windows) и 8 секунд не появилось новых окон, закрываем и окно AleksOS.
-     * Программу узнаём по WM_CLASS окна X («notepad.exe»); рабочий стол и панель задач — это explorer.exe.
+     * Окно Windows живёт, пока работают программы. Раз в 1,5 секунды спрашиваем winhandler.exe список
+     * процессов Wine (как «Диспетчер задач»): когда программ не осталось 5 секунд подряд — закрываем окно.
+     * По процессам, а не по окнам: свёрнутая программа, программа в трее или игра, которая долго
+     * загружается без окна, — живы, и окно не закроется у них «под носом».
+     * Если программа закрылась, так и не показав окна, — это похоже на сбой: окно не закрываем, показываем журнал.
      */
-    private fun watchProgramWindows() {
-        var seen = false
+    private fun watchPrograms(installerBat: Boolean) {
+        var readyAt = 0L
+        var firstSeenAt = 0L
+        var lastSeenAt = 0L
         var emptySince = 0L
+        var noAnswer = 0
+        var shown = false
+        var last: Set<String>? = null
         while (!closing) {
-            Thread.sleep(2000)
-            if (closing || environment == null) continue
-            val programs = runCatching { programWindows() }.getOrNull() ?: continue
+            Thread.sleep(1500)
+            if (closing) return
+            if (environment == null || !useHandler || !xServer.winHandler.isReady) continue
             val now = System.currentTimeMillis()
+            if (readyAt == 0L) readyAt = now
+            if (!shown && runCatching { hasProgramWindow() }.getOrDefault(false)) shown = true
+            val list = xServer.winHandler.listProcesses(1500)
+            if (list == null) {
+                if (++noAnswer == 10) WineRuntime.writeLog("winhandler не сообщает список процессов — окно Windows само не закроется")
+                continue
+            }
+            val programs = list.map { it.substringAfterLast('\\').substringAfterLast('/').lowercase().trim() }
+                .filter { it.isNotEmpty() && it !in systemProcesses }.toSortedSet()
+            if (programs != last) {
+                WineRuntime.writeLog(if (programs.isEmpty()) "Программы Windows: нет" else "Программы Windows: ${programs.joinToString()}")
+                last = programs
+            }
             if (programs.isNotEmpty()) {
-                if (!seen) WineRuntime.writeLog("Окна программ: ${programs.joinToString()}")
-                seen = true; emptySince = 0L
-            } else if (seen) {
-                if (emptySince == 0L) emptySince = now
-                else if (now - emptySince >= 8000) {
-                    WineRuntime.writeLog("Все окна программ закрыты — закрываю окно Windows")
-                    main.post { if (!closing && !isFinishing) close() }
+                if (firstSeenAt == 0L) firstSeenAt = now
+                lastSeenAt = now
+                emptySince = 0L
+                continue
+            }
+            if (firstSeenAt == 0L) {
+                // команда отправлена, а программа так и не появилась (не нашлась, не хватает DLL…)
+                if (now - readyAt > 20_000) {
+                    main.post { onProgramsEnded(installerBat, false, 0L) }
                     return
                 }
+                continue
+            }
+            if (emptySince == 0L) emptySince = now
+            if (now - emptySince >= 5000) {
+                val ran = lastSeenAt - firstSeenAt
+                val wasShown = shown
+                main.post { onProgramsEnded(installerBat, wasShown, ran) }
+                return
             }
         }
     }
 
-    private fun programWindows(): Set<String> {
-        val result = HashSet<String>()
+    /** Есть ли на экране окно программы (не рабочий стол и не панель задач — это explorer.exe). */
+    private fun hasProgramWindow(): Boolean {
         xServer.lock(XServer.Lockable.WINDOW_MANAGER).use {
-            fun walk(w: com.winlator.xserver.Window) {
+            fun walk(w: com.winlator.xserver.Window): Boolean {
                 for (child in w.children) {
                     if (child.attributes.isMapped && child.width > 1 && child.height > 1) {
                         val cls = child.className.lowercase().trim()
-                        if (cls.isNotEmpty() && !cls.startsWith("explorer.exe")) result += cls
+                        if (cls.isNotEmpty() && !cls.startsWith("explorer.exe")) return true
                     }
-                    walk(child)
+                    if (walk(child)) return true
                 }
+                return false
             }
-            walk(xServer.windowManager.rootWindow)
+            return walk(xServer.windowManager.rootWindow)
         }
-        return result
     }
 
-    /** Размер экрана Windows: «Авто» — по размеру окна, крупно (как 160 dpi), иначе из BIOS. */
+    /**
+     * Все программы в окне Windows завершились. shown — программа успела показать окно, ranMs — сколько работала.
+     * Установщики компонентов (.bat) и обычные программы — закрываем окно; без окна или за секунды — это сбой.
+     */
+    private fun onProgramsEnded(installerBat: Boolean, shown: Boolean, ranMs: Long) {
+        if (closing || isFinishing) return
+        if (installerBat || (shown && ranMs >= 5_000)) {
+            WineRuntime.writeLog("Все программы закрыты — закрываю окно Windows")
+            close()
+            return
+        }
+        WineRuntime.writeLog("Программа закрылась сразу после запуска (окно ${if (shown) "было" else "не появилось"}, работала ${ranMs / 1000} с)")
+        showError("«$title» закрылась сразу после запуска.\n\nЧасто программе не хватает компонентов Windows " +
+            "(Пуск → Компоненты Windows) или нужно другое разрешение экрана (☰ → «Разрешение экрана»).")
+    }
+
+    // ---------- Разрешение экрана Windows ----------
+
+    /** Своё разрешение для программы (☰ → «Разрешение экрана»); ключ — команда запуска. */
+    private fun resolutionPrefs() = getSharedPreferences("program_resolution", MODE_PRIVATE)
+
+    private fun sessionCommand() = intent.getStringExtra(EXTRA_COMMAND).orEmpty()
+
+    /** Выбранное разрешение: своё у программы или из BIOS («Авто», «800×600»…). */
+    private fun resolutionChoice(): String =
+        resolutionPrefs().getString(sessionCommand(), null) ?: SystemSettings(this).valueOf(SystemSettings.RESOLUTION)
+
+    private fun chooseResolution() {
+        val values = SystemSettings.RESOLUTION.values
+        val own = resolutionPrefs().getString(sessionCommand(), null)
+        val bios = SystemSettings(this).valueOf(SystemSettings.RESOLUTION)
+        val items = listOf((if (own == null) "✓ " else "") + "Как в BIOS (сейчас: $bios)") +
+            values.map { v -> (if (v == own) "✓ " else "") + if (v == "Авто") "Авто — по размеру экрана, не меньше 800×600" else v }
+        AosDialog(this).title("Разрешение экрана для «$title»")
+            .items(items) { i ->
+                val value = if (i == 0) null else values[i - 1]
+                if (value == own) return@items
+                resolutionPrefs().edit().apply { if (value == null) remove(sessionCommand()) else putString(sessionCommand(), value) }.apply()
+                AosDialog(this).title(title)
+                    .message("Разрешение «${value ?: "как в BIOS"}» включится после перезапуска программы. Перезапустить сейчас? Несохранённые данные пропадут.")
+                    .button("Позже")
+                    .button("Перезапустить", primary = true) { restart() }
+                    .show()
+            }.show()
+    }
+
+    /**
+     * Размер экрана Windows: свой у программы или из BIOS. «Авто» — по размеру окна, крупно (как 160 dpi),
+     * но не меньше 800×600: Wine даёт играм только режимы, которые помещаются в экран, и без 800×600
+     * многие игры не запускаются («не удалось установить видеорежим»).
+     */
     private fun screenSize(): Pair<Int, Int> {
         val m = resources.displayMetrics
-        val choice = SystemSettings(this).valueOf(SystemSettings.RESOLUTION)
+        val choice = resolutionChoice()
         Regex("(\\d+)×(\\d+)").find(choice)?.let {
             return it.groupValues[1].toInt() to it.groupValues[2].toInt()
         }
-        val scale = maxOf(1f, m.density / 1.6f)
+        var scale = maxOf(1f, m.density / 1.6f)
         // место под рабочий стол Windows = окно без строки состояния, навигации и нашего заголовка
         var widthPx = m.widthPixels
         var heightPx = m.heightPixels - dp(44) - dp(24)
@@ -211,9 +295,10 @@ class WineActivity : Activity() {
             widthPx = metrics.bounds.width() - bars.left - bars.right
             heightPx = metrics.bounds.height() - bars.top - bars.bottom - dp(44)
         }
-        val w = (widthPx / scale).toInt()
-        val h = (heightPx / scale).toInt()
-        return (w - w % 2) to (h - h % 2)
+        scale = minOf(scale, widthPx / 800f, heightPx / 600f).coerceAtLeast(0.5f)
+        val w = (widthPx / scale + 0.5f).toInt()
+        val h = (heightPx / scale + 0.5f).toInt()
+        return (w - w % 2).coerceAtLeast(800) to (h - h % 2).coerceAtLeast(600)
     }
 
     private fun startWine(command: String, screen: Pair<Int, Int>) {
@@ -221,6 +306,10 @@ class WineActivity : Activity() {
             WineRuntime.startLog(this, "$title: $command")
             XDebug.reset()
             XDebug.sink = Consumer { WineRuntime.writeLog(it) }
+            // прошлое окно Windows ещё закрывается (сохраняет реестр) — ждём, чтобы два Wine не делили один диск C:
+            WineProcesses.awaitStopped(20_000)
+            val left = WineProcesses.killAll()
+            if (left > 0) WineRuntime.writeLog("Остались процессы прошлого сеанса Windows: $left — завершены")
             WineRuntime.prepareDrives(this)
             val imageFs = ImageFs(EngineManager.rootfsDir(this))
             val rootPath = imageFs.rootDir.path
@@ -246,6 +335,8 @@ class WineActivity : Activity() {
                     if (!closing && !isFinishing && !xServer.winHandler.isReady) {
                         WineRuntime.writeLog("winhandler не ответил — запуск отдельным процессом")
                         useHandler = false
+                        // команда, ждущая winhandler, не должна запустить программу второй раз, когда он оживёт
+                        xServer.winHandler.clearPending()
                         launchProcess(title, command)
                     }
                 }, 40_000)
@@ -437,6 +528,7 @@ class WineActivity : Activity() {
             "Esc" to { tapKey(KeyEvent.KEYCODE_ESCAPE) },
             "Enter" to { tapKey(KeyEvent.KEYCODE_ENTER) },
             "Журнал Windows Kernel" to { showLog() },
+            "Разрешение экрана (сейчас ${xServer.screenInfo.width}×${xServer.screenInfo.height})" to { chooseResolution() },
             "Перезапустить программу" to { confirmRestart() },
             "Закрыть программу" to { confirmClose() },
         )
@@ -469,9 +561,9 @@ class WineActivity : Activity() {
         WineRuntime.writeLog("=== Перезапуск «$name» ===")
         closing = true
         runningTitle = null
+        WineProcesses.beginStop()
         thread {
-            stopAll()
-            Thread.sleep(1500)   // дать процессам Wine завершиться и освободить X-сервер
+            try { stopAll() } finally { WineProcesses.endStop() }
             main.post { start(app, name, command) }
         }
         finishAndRemoveTask()
@@ -480,14 +572,27 @@ class WineActivity : Activity() {
     private fun close() {
         closing = true
         runningTitle = null
-        thread { stopAll() }
+        WineProcesses.beginStop()
+        thread { try { stopAll() } finally { WineProcesses.endStop() } }
         finishAndRemoveTask()
     }
 
+    /**
+     * Выключить Windows: сначала wineserver сохраняет реестр и выходит (за ним завершаются программы),
+     * потом останавливаем X-сервер, звук и proot и убираем всё, что осталось.
+     */
     private fun stopAll() {
         runCatching { xServer.winHandler.stop() }
+        val waited = runCatching { WineProcesses.stopWineserver(5000) }.getOrDefault(-1L)
+        WineRuntime.writeLog(when {
+            waited >= 0 -> "Выключение Windows: реестр сохранён, wineserver вышел за $waited мс"
+            waited == -2L -> "Выключение Windows: wineserver не вышел за 5 с — завершаю принудительно"
+            else -> "Выключение Windows: wineserver не найден"
+        })
         synchronized(extras) { extras.forEach { runCatching { it.stop() } }; extras.clear() }
         runCatching { environment?.stopEnvironmentComponents() }
+        val left = runCatching { WineProcesses.killAll() }.getOrDefault(0)
+        if (left > 0) WineRuntime.writeLog("Выключение Windows: завершено оставшихся процессов: $left")
         if (instance === this) instance = null
     }
 
@@ -511,7 +616,8 @@ class WineActivity : Activity() {
         if (!closing && isFinishing) {
             closing = true
             runningTitle = null
-            thread { stopAll() }
+            WineProcesses.beginStop()
+            thread { try { stopAll() } finally { WineProcesses.endStop() } }
         }
     }
 

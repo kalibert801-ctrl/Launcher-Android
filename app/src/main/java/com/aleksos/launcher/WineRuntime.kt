@@ -29,10 +29,23 @@ object WineRuntime {
     }
 
     fun startLog(context: Context, header: String) {
+        // конец прошлого журнала (как закрылся прошлый сеанс Windows) — оставляем в начале нового
+        val previous = runCatching {
+            java.io.RandomAccessFile(logFile(context), "r").use { f ->
+                val n = minOf(f.length(), 1500L).toInt()
+                f.seek(f.length() - n)
+                ByteArray(n).also { f.readFully(it) }.toString(Charsets.UTF_8).lines().drop(1)
+                    .filter { it.isNotBlank() }.takeLast(8)
+            }
+        }.getOrDefault(emptyList())
         synchronized(this) {
             runCatching { logWriter?.close() }
             logSize = 0
             logWriter = runCatching { FileWriter(logFile(context), false) }.getOrNull()
+        }
+        if (previous.isNotEmpty()) {
+            writeLog("--- конец прошлого сеанса ---")
+            previous.forEach { writeLog("  $it") }
         }
         writeLog("=== AleksOS: $header ===")
     }

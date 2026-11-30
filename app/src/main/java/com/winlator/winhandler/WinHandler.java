@@ -9,6 +9,8 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.Charset;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Executors;
 
 /**
@@ -22,6 +24,8 @@ public class WinHandler {
     private static final int CLIENT_PORT = 7946;
     private static final byte EXEC = 2;
     private static final byte INIT = 1;
+    private static final byte LIST_PROCESSES = 4;
+    private static final byte GET_PROCESS = 5;
     private static final byte BRING_TO_FRONT = 12;
     /** Размер пакета: как в Winlator (winhandler.exe читает не больше). */
     public static final int PACKET_SIZE = 64;
@@ -47,9 +51,92 @@ public class WinHandler {
         return initReceived;
     }
 
-    /** Поместится ли команда в один пакет. */
+    /**
+     * Поместится ли команда в один пакет. Буквы, которых нет в кодировке 1251 (ä, é, иероглифы…),
+     * превратились бы в «?» — такую команду winhandler тоже не передаём.
+     */
     public static boolean fits(String filename, String parameters) {
+        if (!ANSI.newEncoder().canEncode(filename) || !ANSI.newEncoder().canEncode(parameters)) return false;
         return 1 + 12 + filename.getBytes(ANSI).length + parameters.getBytes(ANSI).length <= PACKET_SIZE;
+    }
+
+    /** Убрать команды, которые ещё не отправлены (winhandler не ответил — программу запустят иначе). */
+    public void clearPending() {
+        synchronized (actions) {
+            actions.clear();
+        }
+    }
+
+    // ---------- Список процессов внутри Wine (как «Диспетчер задач» Winlator) ----------
+
+    private final Object processLock = new Object();
+    private String[] processNames;
+    private int processCount;
+    private boolean processDone;
+
+    /**
+     * Имена всех процессов, которые сейчас работают внутри Wine («notepad.exe», «explorer.exe»…).
+     * null — winhandler не ответил за timeoutMs.
+     */
+    public List<String> listProcesses(long timeoutMs) {
+        if (!initReceived || socket == null) return null;
+        synchronized (processLock) {
+            processNames = null;
+            processCount = 0;
+            processDone = false;
+        }
+        addAction(() -> {
+            sendData.rewind();
+            sendData.put(LIST_PROCESSES);
+            sendData.putInt(0);
+            sendPacket(CLIENT_PORT);
+        });
+        long end = System.currentTimeMillis() + timeoutMs;
+        synchronized (processLock) {
+            while (!processDone) {
+                long left = end - System.currentTimeMillis();
+                if (left <= 0) return null;
+                try { processLock.wait(left); } catch (InterruptedException e) { return null; }
+            }
+            ArrayList<String> result = new ArrayList<>();
+            if (processNames != null) for (String name : processNames) if (name != null) result.add(name);
+            return result;
+        }
+    }
+
+    /** Ответ winhandler.exe: один процесс из списка (по образцу Winlator). */
+    private void onProcessInfo() {
+        receiveData.position(1 + 4);
+        int count = receiveData.getShort();
+        int index = receiveData.getShort();
+        receiveData.getInt();    // pid
+        receiveData.getLong();   // память
+        receiveData.getInt();    // ядра процессора
+        receiveData.get();       // 32-битный
+        byte[] bytes = new byte[32];
+        receiveData.get(bytes);
+        int len = 0;
+        while (len < bytes.length && bytes[len] != 0) len++;
+        String name = new String(bytes, 0, len, ANSI);
+        synchronized (processLock) {
+            if (processDone) return;
+            if (count <= 0) {
+                processDone = true;
+                processLock.notifyAll();
+                return;
+            }
+            if (processNames == null || processNames.length != count) {
+                processNames = new String[count];
+                processCount = 0;
+            }
+            if (index < 0 || index >= count) return;
+            if (processNames[index] == null) processCount++;
+            processNames[index] = name;
+            if (processCount == count) {
+                processDone = true;
+                processLock.notifyAll();
+            }
+        }
     }
 
     /** Запустить программу внутри Wine: filename — что запускать, parameters — аргументы. */
@@ -129,13 +216,18 @@ public class WinHandler {
                 socket.setReuseAddress(true);
                 socket.bind(new InetSocketAddress((InetAddress)null, SERVER_PORT));
                 while (running) {
+                    receivePacket.setLength(PACKET_SIZE);   // иначе следующий пакет обрежется до длины прошлого
                     socket.receive(receivePacket);
                     receiveData.rewind();
-                    if (receiveData.get() == INIT) {
+                    byte code = receiveData.get();
+                    if (code == INIT) {
                         initReceived = true;
                         synchronized (actions) {
                             actions.notify();
                         }
+                    }
+                    else if (code == GET_PROCESS) {
+                        try { onProcessInfo(); } catch (RuntimeException ignored) {}
                     }
                 }
             }

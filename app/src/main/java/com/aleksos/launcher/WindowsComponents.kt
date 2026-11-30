@@ -47,7 +47,9 @@ object WindowsComponents {
     private val INSTALLERS = listOf(
         installer("winemono", ".NET Framework (Wine Mono)", "Нужен программам на .NET и XNA: лаунчерам игр, инди-играм, многим утилитам",
             emptyList(),
-            Step("wine-mono.msi", "https://dl.winehq.org/wine/wine-mono/8.1.0/wine-mono-8.1.0-x86.msi", 84905984L, "", "/qb")),
+            // 9.0.0 — та версия, которую ждёт Wine 9.2 (иначе при обновлении Wine снова просит установить Mono)
+            Step("wine-mono-9.0.0.msi", "https://dl.winehq.org/wine/wine-mono/9.0.0/wine-mono-9.0.0-x86.msi", 84583424L,
+                "79f6c43100675566c112f4199b9ea7b944d338164b34bd91fa11b0b0a414e1c4", "/qb")),
         installer("gecko", "Wine Gecko (встроенный браузер)", "Нужен установщикам и программам, которые показывают веб-страницы и справку",
             emptyList(),
             Step("gecko_x86.msi", "https://dl.winehq.org/wine/wine-gecko/2.47.4/wine-gecko-2.47.4-x86.msi", 55187968L,
@@ -276,7 +278,7 @@ object WindowsComponents {
                     if (report.isNotEmpty()) report.append("\n\n")
                     report.append("Сейчас откроется окно Windows: там по очереди запустятся установщики (" +
                         installers.joinToString(", ") { it.name } + "). Ничего нажимать не нужно, это займёт несколько минут. " +
-                        "Когда окна установки закроются — всё готово.")
+                        "Когда всё установится, окно Windows закроется само.")
                 }
                 if (errors.isNotEmpty()) {
                     if (report.isNotEmpty()) report.append("\n\n")

@@ -73,7 +73,7 @@ class SystemSettings(context: Context) {
             listOf("Turnip 24.1 + Zink 22 (стабильный)", "Turnip + Zink 25.0 (новый)"), 0)
         val DIRECTX = Option("directx", "DirectX", "DXVK — быстрее в играх, WineD3D — совместимее",
             listOf("DXVK", "WineD3D"), 0)
-        val RESOLUTION = Option("resolution", "Разрешение экрана", "Для старых игр лучше 800×600",
+        val RESOLUTION = Option("resolution", "Разрешение экрана", "Авто — по экрану телефона, не меньше 800×600. Своё для одной программы: ☰ в её окне",
             listOf("Авто", "640×480", "800×600", "1024×768", "1280×720", "1920×1080"), 0)
         val FPS_LIMIT = Option("fps", "Ограничение кадров", "Меньше — телефон меньше греется",
             listOf("Без ограничения", "30 кадров", "60 кадров"), 0)
