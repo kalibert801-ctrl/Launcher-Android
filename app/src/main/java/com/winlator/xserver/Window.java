@@ -34,6 +34,16 @@ public class Window extends XResource {
     private final ArrayList<Window> children = new ArrayList<>();
     private final List<Window> immutableChildren = Collections.unmodifiableList(children);
     private final ArrayList<EventListener> eventListeners = new ArrayList<>();
+    /** AleksOS: окно перенаправлено расширением Composite — само на экран не выводится (его копирует Wine). */
+    private volatile boolean redirected;
+
+    public boolean isRedirected() {
+        return redirected;
+    }
+
+    public void setRedirected(boolean redirected) {
+        this.redirected = redirected;
+    }
 
     public Window(int id, Drawable content, int x, int y, int width, int height, XClient originClient) {
         super(id);

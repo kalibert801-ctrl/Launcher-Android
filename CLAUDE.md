@@ -81,6 +81,13 @@ Adreno 7xx хорошо поддерживается драйвером Turnip (
   Wine 9.2 разыменовывает NULL и держит мьютекс → GetAdaptersInfo/UuidCreateSequential висят вечно (Python 3.12+
   «import uuid» → Layerforge на «Загружаю 3D-движок»; startup.log faulthandler: uuid.py:573 → _uuid exec).
   Исправлено в Wine MR 10628; у нас `applyNetworkAdaptersWorkaround`: служба nsiproxy Start=4 при SDK ≥ 35.
+  ✅ build-89: Layerforge 1.5.3 загружается до конца («окно открыто, 3D работает»), но главное окно было чёрным:
+  «XComposite is not available, using GLXPixmap hack» — OpenGL в окне с дочерними окнами (Qt) Wine рисует
+  через GLX-pixmap, а Mesa xlib в pixmap не выводит. В X-сервер добавлен `CompositeExtension` (как в Xorg:
+  QueryVersion 0.4, Redirect/UnredirectWindow → флаг `Window.redirected`, такие окна GLRenderer не рисует,
+  Wine сам копирует их XCopyArea в окно программы). libXcomposite.so.1 (aarch64) есть в образе, Box64 её
+  оборачивает. CopyArea: 24↔32 бит разрешено (BadMatch Wine считает фатальной), прямоугольник обрезается
+  и по источнику.
   Установщики: VAG-COM 4.09 запускается (просит Wine Gecko — скачивается кнопкой «Установить»).
   Репак-установщики Inno Setup со скином (isskin.dll) падают: нет MFC42.DLL (в Wine её нет) — нужен будет
   «Компоненты Windows» (✅ сделано: `WindowsComponents.kt`, «Пуск → Компоненты Windows»; наборы DLL

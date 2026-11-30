@@ -115,7 +115,10 @@ public abstract class DrawRequests {
         GraphicsContext graphicsContext =  client.xServer.graphicsContextManager.getGraphicsContext(gcId);
         if (graphicsContext == null) throw new BadGraphicsContext(gcId);
 
-        if (srcDrawable.visual.depth != dstDrawable.visual.depth) throw new BadMatch();
+        // AleksOS: глубины 24 и 32 хранятся одинаково (4 байта на точку) — копируем. Так копирует Wine
+        // кадр OpenGL в окно программы; BadMatch здесь Wine считает фатальной ошибкой и закрывает программу.
+        byte srcDepth = srcDrawable.visual.depth, dstDepth = dstDrawable.visual.depth;
+        if (srcDepth != dstDepth && (srcDepth < 24 || dstDepth < 24)) throw new BadMatch();
 
         dstDrawable.copyArea(srcX, srcY, dstX, dstY, width, height, srcDrawable, graphicsContext.getFunction());
     }

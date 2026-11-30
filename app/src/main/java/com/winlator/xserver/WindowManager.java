@@ -297,6 +297,11 @@ public class WindowManager extends XResourceManager {
         onWindowModificationListeners.remove(onWindowModificationListener);
     }
 
+    /** AleksOS: окно стало (не)перенаправленным (Composite) — перестроить список окон на экране. */
+    public void notifyRedirectChanged(Window window) {
+        triggerOnChangeWindowZOrder(window);
+    }
+
     private void triggerOnMapWindow(Window window) {
         for (int i = onWindowModificationListeners.size()-1; i >= 0; i--) {
             onWindowModificationListeners.get(i).onMapWindow(window);

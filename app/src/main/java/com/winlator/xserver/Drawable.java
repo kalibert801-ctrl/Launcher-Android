@@ -115,10 +115,17 @@ public class Drawable extends XResource {
     }
 
     public void copyArea(short srcX, short srcY, short dstX, short dstY, short width, short height, Drawable drawable, GraphicsContext.Function gcFunction) {
-        dstX = (short)Mathf.clamp(dstX, 0, this.width-1);
-        dstY = (short)Mathf.clamp(dstY, 0, this.height-1);
-        if ((dstX + width) > this.width) width = (short)(this.width - dstX);
-        if ((dstY + height) > this.height) height = (short)(this.height - dstY);
+        // AleksOS: прямоугольник обрезается и по источнику, и по приёмнику (с сохранением соответствия точек),
+        // иначе копирование читало память за пределами картинки источника — это роняло бы лаунчер
+        int sx = srcX, sy = srcY, dx = dstX, dy = dstY, w = width, h = height;
+        if (sx < 0) { dx -= sx; w += sx; sx = 0; }
+        if (sy < 0) { dy -= sy; h += sy; sy = 0; }
+        if (dx < 0) { sx -= dx; w += dx; dx = 0; }
+        if (dy < 0) { sy -= dy; h += dy; dy = 0; }
+        w = Math.min(w, Math.min(drawable.width - sx, this.width - dx));
+        h = Math.min(h, Math.min(drawable.height - sy, this.height - dy));
+        if (w <= 0 || h <= 0) return;
+        srcX = (short)sx; srcY = (short)sy; dstX = (short)dx; dstY = (short)dy; width = (short)w; height = (short)h;
 
         if (gcFunction == GraphicsContext.Function.COPY) {
             copyArea(srcX, srcY, dstX, dstY, width, height, drawable.getStride(), this.getStride(), drawable.data, this.data);

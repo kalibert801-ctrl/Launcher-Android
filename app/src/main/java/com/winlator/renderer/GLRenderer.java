@@ -281,7 +281,8 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     }
 
     private void collectRenderableWindows(Window window, int x, int y) {
-        if (!window.attributes.isMapped()) return;
+        // перенаправленное (Composite) окно на экран не выводим: его содержимое Wine сам копирует в родителя
+        if (!window.attributes.isMapped() || window.isRedirected()) return;
         if (window != xServer.windowManager.rootWindow) {
             boolean viewable = true;
 
