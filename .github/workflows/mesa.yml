@@ -5,11 +5,13 @@ name: Графика (Turnip + Zink, новая Mesa)
 #  - Zink: OpenGL поверх Vulkan, в виде libGL для окон X11 (как в Winlator: «xlib» + zink).
 # Сборка в Debian bullseye ARM64: библиотеки как в образе ядра (glibc 2.31).
 # Результат — Release mesa-<версия> (prerelease); AleksOS ставит его из «Компонентов Windows».
+# components/MESA: «<версия Mesa>-<сборка пакета>», например 25.0.7-2 (сборка растёт при новых доработках).
+# Доработки AleksOS — components/mesa_xlib_zink.py (zink показывает кадр OpenGL в окнах X11, как в Winlator).
 
 on:
   push:
     branches: [main]
-    paths: [components/MESA, .github/workflows/mesa.yml]
+    paths: [components/MESA, components/mesa_xlib_zink.py, .github/workflows/mesa.yml]
   workflow_dispatch:
 
 permissions:
@@ -22,13 +24,16 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Версия
-        run: echo "V=$(tr -d '[:space:]' < components/MESA)" >> "$GITHUB_ENV"
+        run: |
+          P=$(tr -d '[:space:]' < components/MESA)
+          echo "P=$P" >> "$GITHUB_ENV"
+          echo "V=${P%%-*}" >> "$GITHUB_ENV"
 
       - name: Собрать в Debian bullseye (ARM64)
         run: |
           mkdir -p out
           set +e
-          docker run --rm -v "$PWD/out:/out" -e V="$V" arm64v8/debian:bullseye bash -c '
+          docker run --rm -v "$PWD/out:/out" -v "$PWD/components:/aleksos:ro" -e V="$V" arm64v8/debian:bullseye bash -c '
             set -e
             echo "deb http://archive.debian.org/debian bullseye main" > /etc/apt/sources.list
             echo "deb http://archive.debian.org/debian bullseye-updates main" >> /etc/apt/sources.list
@@ -59,6 +64,8 @@ jobs:
             H=src/gallium/auxiliary/target-helpers/inline_sw_helper.h
             sed -i "/^#ifdef GALLIUM_D3D12/i #ifdef GALLIUM_ZINK\n#include \"zink/zink_public.h\"\n#endif\n" $H
             grep -n -A2 "GALLIUM_ZINK" $H | head -8
+            # zink показывает кадр в окне X11 через sw winsys (иначе OpenGL-окна чёрные)
+            python3 /aleksos/mesa_xlib_zink.py /src
             meson setup build --prefix=/usr --libdir=lib/aarch64-linux-gnu -Dbuildtype=release \
               -Dplatforms=x11 -Dglx=xlib -Degl=disabled -Dgbm=disabled -Dglvnd=disabled \
               -Dgallium-drivers=zink,softpipe -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl \
@@ -85,24 +92,26 @@ jobs:
           D="pkg/usr/lib/aarch64-linux-gnu/aleksos-mesa-$V"
           mkdir -p "$D"
           cp out/libGL.so.1.7.0 out/libvulkan_freedreno.so "$D/"
+          # по этому файлу AleksOS понимает, что установлена нужная сборка пакета
+          echo "$P" > "$D/REVISION"
           # недостающие системные библиотеки — сразу в общую папку библиотек образа
           cp out/libxshmfence.so.1 out/libxcb-xfixes.so.0 pkg/usr/lib/aarch64-linux-gnu/
           chmod 755 "$D"/*
           # какие системные библиотеки нужны (проверка совместимости с образом ядра)
           for f in "$D"/* pkg/usr/lib/aarch64-linux-gnu/*.so*; do echo "== $f"; readelf -d "$f" | grep NEEDED; done
-          tar --format=gnu --owner=0 --group=0 -C pkg -czf "mesa-$V.tar.gz" .
-          SIZE=$(stat -c %s "mesa-$V.tar.gz"); SHA=$(sha256sum "mesa-$V.tar.gz" | cut -d' ' -f1)
-          echo "{\"version\":\"$V\",\"url\":\"https://github.com/${{ github.repository }}/releases/download/mesa-$V/mesa-$V.tar.gz\",\"size\":$SIZE,\"sha256\":\"$SHA\"}" > "mesa-$V.json"
-          cat "mesa-$V.json"
+          tar --format=gnu --owner=0 --group=0 -C pkg -czf "mesa-$P.tar.gz" .
+          SIZE=$(stat -c %s "mesa-$P.tar.gz"); SHA=$(sha256sum "mesa-$P.tar.gz" | cut -d' ' -f1)
+          echo "{\"version\":\"$P\",\"url\":\"https://github.com/${{ github.repository }}/releases/download/mesa-$P/mesa-$P.tar.gz\",\"size\":$SIZE,\"sha256\":\"$SHA\"}" > "mesa-$P.json"
+          cat "mesa-$P.json"
 
       - name: Опубликовать
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: mesa-${{ env.V }}
-          name: Mesa ${{ env.V }} (Turnip + Zink) для AleksOS
-          body: Mesa ${{ env.V }} (MIT, mesa3d.org) — Turnip (Vulkan для Adreno, KGSL) и Zink (OpenGL через Vulkan, libGL xlib), собраны для Windows Kernel AleksOS.
+          tag_name: mesa-${{ env.P }}
+          name: Mesa ${{ env.V }} (Turnip + Zink) для AleksOS, сборка ${{ env.P }}
+          body: Mesa ${{ env.V }} (MIT, mesa3d.org) — Turnip (Vulkan для Adreno, KGSL) и Zink (OpenGL через Vulkan, libGL xlib; кадр в окна X11 через sw winsys — доработка AleksOS components/mesa_xlib_zink.py), собраны для Windows Kernel AleksOS.
           files: |
-            mesa-${{ env.V }}.tar.gz
-            mesa-${{ env.V }}.json
+            mesa-${{ env.P }}.tar.gz
+            mesa-${{ env.P }}.json
           prerelease: true
           make_latest: false

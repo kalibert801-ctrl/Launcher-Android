@@ -324,9 +324,9 @@ object WindowsComponents {
 
     /** Новая графика: Turnip + Zink из Mesa (собирает .github/workflows/mesa.yml, Release mesa-<версия>). */
     private fun loadMesa(): List<Component> = runCatching {
-        val v = WineRuntime.MESA_NEW
-        val o = JSONObject(httpText("$REPO/mesa-$v/mesa-$v.json"))
-        listOf(Component("mesanew", "Графика Mesa $v (Turnip + Zink)", "Новые драйверы видеочипа Adreno: лучше поддержка Adreno 7xx и OpenGL-игр",
+        val p = WineRuntime.MESA_PACKAGE
+        val o = JSONObject(httpText("$REPO/mesa-$p/mesa-$p.json"))
+        listOf(Component("mesanew", "Графика Mesa ${WineRuntime.MESA_NEW} (Turnip + Zink)", "Новые драйверы видеочипа Adreno: лучше поддержка Adreno 7xx и OpenGL-игр",
             o.getString("url"), o.getLong("size"), o.getString("sha256"), emptyList(), intoRootfs = true))
     }.getOrDefault(emptyList())
 

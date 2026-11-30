@@ -313,11 +313,23 @@ object WineRuntime {
     // ---------- Графический драйвер (BIOS → Графика → «Графический драйвер») ----------
 
     const val MESA_NEW = "25.0.7"
+    /**
+     * Сборка пакета (components/MESA, Release mesa-<сборка>). Первая сборка 25.0.7 не выводила кадр OpenGL
+     * в окна (zink без доработки components/mesa_xlib_zink.py) — её считаем неустановленной.
+     */
+    const val MESA_PACKAGE = "25.0.7-2"
     private const val LIB64 = "usr/lib/aarch64-linux-gnu"
     private val MESA_FILES = listOf("libGL.so.1.7.0", "libvulkan_freedreno.so")
 
-    fun mesaNewInstalled(context: Context) =
-        File(EngineManager.rootfsDir(context), "$LIB64/aleksos-mesa-$MESA_NEW/libvulkan_freedreno.so").isFile
+    fun mesaNewInstalled(context: Context): Boolean {
+        val dir = File(EngineManager.rootfsDir(context), "$LIB64/aleksos-mesa-$MESA_NEW")
+        return File(dir, "libvulkan_freedreno.so").isFile &&
+            runCatching { File(dir, "REVISION").readText().trim() }.getOrNull() == MESA_PACKAGE
+    }
+
+    /** Какая графика работает — для журнала. */
+    fun graphicsName(context: Context) =
+        if (mesaVersion(context) != null) "Turnip + Zink $MESA_NEW" else "Turnip 24.1 + Zink 22"
 
     /** Какая Mesa будет работать: новая, если выбрана в BIOS и установлена (иначе null — исходная). */
     fun mesaVersion(context: Context): String? =
@@ -335,7 +347,8 @@ object WineRuntime {
             for (name in MESA_FILES) File(lib, name).takeIf { it.isFile }?.copyTo(File(orig, name), overwrite = true)
         }
         val ver = mesaVersion(context)
-        val want = if (ver != null) "mesa-$ver" else "orig"
+        // в метке — сборка пакета: новая сборка той же версии Mesa тоже копируется поверх
+        val want = if (ver != null) "mesa-$MESA_PACKAGE" else "orig"
         val marker = File(lib, "aleksos-mesa.txt")
         if (marker.isFile && marker.readText() == want) return
         val src = if (ver != null) File(lib, "aleksos-mesa-$ver") else orig
@@ -347,7 +360,7 @@ object WineRuntime {
             Os.chmod(to.path, 493)
         }
         marker.writeText(want)
-        writeLog("Графика: ${if (ver != null) "Turnip + Zink $ver" else "Turnip 24.1 + Zink 22"}")
+        writeLog("Графика: ${graphicsName(context)}")
     }
 
     // ---------- DirectX для игр: DXVK (DirectX 9–11 → Vulkan) и VKD3D (DirectX 12 → Vulkan) ----------

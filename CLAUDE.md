@@ -112,6 +112,12 @@ Adreno 7xx хорошо поддерживается драйвером Turnip (
    «Компонентов Windows» в usr/lib/aarch64-linux-gnu/aleksos-mesa-25.0.7, BIOS «Графический драйвер» копирует
    её поверх libGL.so.1.7.0 / libvulkan_freedreno.so (оригиналы в aleksos-mesa-orig). Не проверено на телефоне.
    ✅ Mesa 25.0.7 на телефоне: VCS рисует на весь экран (игра сама рисует через Vulkan GE).
+   OpenGL-окна с Mesa 25 были чёрными (Layerforge; с ☰ «Программный OpenGL» = softpipe — видно): в обычной Mesa
+   zink выводит кадр только через swapchain Vulkan (kopper), а libGL «xlib» его не создаёт → SwapBuffers ничего не
+   делает. В Zink 22 из Winlator это доработано (кадр читается и выводится через sw winsys, XShmPutImage).
+   Для Mesa 25 то же делает `components/mesa_xlib_zink.py` (mesa.yml): `zink_sw_display` + контекст дисплея
+   (`xmesa_get_context`) при SwapBuffers. Пакет: components/MESA = «25.0.7-2» (версия-сборка), Release mesa-25.0.7-2,
+   файл `aleksos-mesa-25.0.7/REVISION`; старая сборка без REVISION считается неустановленной → работает Zink 22.
    Звук: ALSA-сервер (AAudio) хрипел — Wine перезапускал поток (prepare) десятки раз в секунду: AAudio без
    быстрого режима (44100 ≠ 48000) брал порции до 240 мс, а запрос большой capacity делал их ещё больше.
    Поэтому BIOS → Графика → «Звук»: PulseAudio (по умолчанию, `PulseAudioComponent`, libpulseaudio.so и др. в
